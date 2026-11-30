@@ -1294,6 +1294,9 @@ async function obterInscricoes(request, env) {
 
         team,
 
+        event_id,
+        sex,
+        pair_id,
         event_id
 
       FROM registrations
@@ -1379,7 +1382,9 @@ async function obterInscricoes(request, env) {
 
 
 
-      evento: item.event_id
+      evento: item.event_id,
+      sexo: item.sex || "",
+pairId: item.pair_id || ""
 
     }));
 
@@ -1454,109 +1459,541 @@ async function uploadDocumentoInscricaoDrive(env, body, numero) {
   return result.dados;
 }
 
+
 async function cadastrarInscricaoD1(request, env) {
   const body = await request.json();
   const admin = await validarSessao(body.token, env);
-  if (!admin) return resposta({ sucesso:false, mensagem:"Sessão inválida ou expirada. Faça login novamente." },401);
+
+  if (!admin) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Sessão inválida ou expirada. Faça login novamente."
+    }, 401);
+  }
+
   const evento = String(body.evento || "MTB2026").trim().toUpperCase();
-  const eventoExiste = await env.DB.prepare("SELECT id FROM events WHERE id=? LIMIT 1").bind(evento).first();
-  if (!eventoExiste) return resposta({sucesso:false,mensagem:"Evento não encontrado ou não cadastrado no sistema."},400);
-  const nome = String(body.nome || "").trim();
-  const cpf = String(body.cpf || "").replace(/\D/g, "");
-  const email = String(body.email || "").trim();
-  const telefone = String(body.telefone || "").trim();
-  const dataNascimento = String(body.dataNascimento || body.birth_date || "").trim();
-  const cidade = String(body.cidade || body.city || "").trim();
-  const estado = String(body.estado || body.state || "").trim().toUpperCase();
+  const eventoExiste = await env.DB.prepare(
+    "SELECT id FROM events WHERE id=? LIMIT 1"
+  ).bind(evento).first();
+
+  if (!eventoExiste) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Evento não encontrado ou não cadastrado no sistema."
+    }, 400);
+  }
+
   const categoriaNome = String(body.categoria || "").trim();
+  const cortesia = body.cortesia === true ||
+    String(body.cortesia || "").toLowerCase() === "true";
   const observacaoOriginal = String(body.observacao || "").trim();
-  const cortesia = body.cortesia === true || String(body.cortesia || "").toLowerCase() === "true";
-  if (!nome || !email || !categoriaNome || cpf.length !== 11 || !/^\d{11}$/.test(cpf)) return resposta({sucesso:false,mensagem:"Preencha os dados obrigatórios e informe um CPF válido."},400);
-  if (!validarCpfWorker(cpf)) return resposta({sucesso:false,mensagem:"CPF inválido. Informe um CPF válido com 11 dígitos."},400);
-  const categoria = await env.DB.prepare(`SELECT id,name,required_documents,is_local,participation_type,composition FROM categories WHERE event_id=? AND active=1 AND lower(name)=lower(?) LIMIT 1`).bind(evento,categoriaNome).first();
-  if (!categoria) return resposta({sucesso:false,mensagem:"Categoria não encontrada ou inativa para o evento selecionado."},404);
-  const categoriaLocal = Number(categoria.is_local) === 1;
-  const categoriaDupla = String(categoria.participation_type || "INDIVIDUAL").toUpperCase() === "DUPLA";
-  const obrigatorios = documentosCategoria(categoria.required_documents);
-  if (categoriaLocal && !obrigatorios.includes("COMPROVANTE_RESIDENCIA")) obrigatorios.push("COMPROVANTE_RESIDENCIA");
-  let valor = 0;
-  let loteAplicado = null;
-  if (!cortesia) {
-    const partesHoje = new Intl.DateTimeFormat("en-US", { timeZone: "America/Fortaleza", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
-    const hojeFortaleza = `${partesHoje.find(p => p.type === "year").value}-${partesHoje.find(p => p.type === "month").value}-${partesHoje.find(p => p.type === "day").value}`;
-    const lote = await env.DB.prepare(`SELECT id,name,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents FROM batches WHERE event_id=? AND active=1 AND date(start_date)<=date(?) AND date(end_date)>=date(?) ORDER BY date(start_date) DESC, created_at DESC LIMIT 1`).bind(evento,hojeFortaleza,hojeFortaleza).first();
-    if (!lote) return resposta({sucesso:false,mensagem:"Não existe lote ativo para este evento na data de hoje. Verifique a vigência dos lotes."},400);
-    const valorCentavos = categoriaDupla
-      ? Number(lote.double_amount_cents ?? lote.general_amount_cents ?? lote.amount_cents ?? 0)
-      : (categoriaLocal
-        ? Number(lote.local_amount_cents ?? lote.general_amount_cents ?? lote.amount_cents ?? 0)
-        : Number(lote.general_amount_cents ?? lote.amount_cents ?? 0));
-    if (!Number.isFinite(valorCentavos) || valorCentavos <= 0) return resposta({sucesso:false,mensagem:"O lote vigente não possui um valor válido para esta categoria."},400);
-    valor = valorCentavos / 100;
-    loteAplicado = { id: lote.id, nome: lote.name, tipoValor: categoriaDupla ? "dupla" : (categoriaLocal ? "local" : "geral") };
+
+  if (!categoriaNome) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Informe a categoria da inscrição."
+    }, 400);
   }
-  const documentos = Array.isArray(body.documentos) ? body.documentos : [];
-  const porTipo = new Map(documentos.map(d => [String(d.tipo || "").trim().toUpperCase(), d]));
-  for (const tipo of obrigatorios) {
-    const doc = porTipo.get(tipo);
-    if (!doc || !String(doc.arquivoBase64 || "").trim()) return resposta({sucesso:false,mensagem:`Anexe o documento obrigatório: ${tipo}.`},400);
+
+  const categoria = await env.DB.prepare(`
+    SELECT id,name,required_documents,is_local,participation_type,composition
+    FROM categories
+    WHERE event_id=? AND active=1 AND lower(name)=lower(?)
+    LIMIT 1
+  `).bind(evento, categoriaNome).first();
+
+  if (!categoria) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Categoria não encontrada ou inativa para o evento selecionado."
+    }, 404);
   }
-  const permitidos = new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
-  for (const doc of documentos) {
-    const mime = String(doc.mimeType || "application/octet-stream").toLowerCase();
-    const base64 = String(doc.arquivoBase64 || "");
-    if (!obrigatorios.includes(String(doc.tipo || "").toUpperCase())) return resposta({sucesso:false,mensagem:"Foi enviado um tipo de documento não solicitado pela categoria."},400);
-    if (!permitidos.has(mime) || base64.length > 7 * 1024 * 1024) return resposta({sucesso:false,mensagem:"Os documentos devem ser PDF, JPG, PNG ou WEBP, com até 5 MB cada."},400);
-  }
-  const duplicado = await env.DB.prepare(`SELECT id FROM registrations WHERE event_id=? AND (cpf_normalized=? OR REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),' ','')=?) LIMIT 1`).bind(evento,cpf,cpf).first();
-  if (duplicado) return resposta({sucesso:false,mensagem:"Já existe uma inscrição cadastrada para este CPF neste evento."},409);
-  // A placa é sequencial por evento e é consumida no ato do cadastro.
-  // UPDATE ... RETURNING garante números únicos mesmo com cadastros simultâneos.
-  const placaAlocada = await env.DB.prepare(`UPDATE events SET last_plate_number = last_plate_number + 1 WHERE id = ? RETURNING last_plate_number`).bind(evento).first();
-  if (!placaAlocada) return resposta({sucesso:false,mensagem:"Não foi possível reservar o número da placa para este evento."},500);
-  const numeroPlaca = Number(placaAlocada.last_plate_number);
-  const maximo = await env.DB.prepare(`SELECT MAX(CAST(registration_number AS INTEGER)) AS maior FROM registrations`).first();
-  const numero = Number(maximo?.maior || 0) + 1;
-  const id = `REG-${crypto.randomUUID().toUpperCase()}`;
-  const pagamento = cortesia ? "PAGO" : "PENDENTE";
-  const status = cortesia ? "CONFIRMADO" : "PENDENTE";
-  const observacao = cortesia ? (observacaoOriginal ? `Cortesia | ${observacaoOriginal}` : "Cortesia") : observacaoOriginal;
-  try {
-    await env.DB.prepare(`INSERT INTO registrations (id,registration_number,plate_number,event_id,category_id,name,cpf,cpf_normalized,email,phone,birth_date,state,city,category_name,payment_status,registration_status,amount_cents,notes,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .bind(id,String(numero),numeroPlaca,evento,categoria.id,nome,body.cpf,cpf,email,telefone,dataNascimento || null,estado || null,cidade || null,categoria.name,pagamento,status,Math.round(valor*100),observacao,admin.email).run();
-    const arquivos = [];
-    for (const doc of documentos) {
-      const salvo = await uploadDocumentoInscricaoDrive(env,{...doc,evento,nomeAtleta:nome,cpf},numero);
-      await env.DB.prepare(`INSERT INTO registration_documents (id,registration_id,file_name,object_key,content_type) VALUES (?,?,?,?,?)`)
-        .bind(`RDOC-${crypto.randomUUID().toUpperCase()}`,id,`${String(doc.tipo).toUpperCase()} - ${String(doc.nome || "documento")}`,`drive:${salvo.fileId}`,String(doc.mimeType || "application/octet-stream")).run();
-      arquivos.push({nome:salvo.nome || doc.nome,fileId:salvo.fileId,mimeType:salvo.mimeType || doc.mimeType,viaWorker:true,tipo:doc.tipo});
+
+  const categoriaDupla =
+    String(categoria.participation_type || "INDIVIDUAL").toUpperCase() === "DUPLA";
+
+  const normalizarSexo = valor => {
+    const s = String(valor || "").trim().toUpperCase();
+    if (["M", "MASCULINO", "HOMEM"].includes(s)) return "MASCULINO";
+    if (["F", "FEMININO", "MULHER"].includes(s)) return "FEMININO";
+    return "";
+  };
+
+  const normalizarTexto = valor =>
+    String(valor || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toUpperCase();
+
+  let atletas = [];
+
+  if (categoriaDupla) {
+    if (!Array.isArray(body.atletas) || body.atletas.length !== 2) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Para esta categoria, informe os dados dos dois atletas."
+      }, 400);
     }
-    // Só gera o checkout depois que todos os documentos obrigatórios foram salvos.
+
+    atletas = body.atletas.map((a, indice) => ({
+      nome: String(a.nome || "").trim(),
+      cpfOriginal: String(a.cpf || "").trim(),
+      cpf: String(a.cpf || "").replace(/\D/g, ""),
+      email: String(a.email || "").trim(),
+      telefone: String(a.telefone || a.phone || "").trim(),
+      dataNascimento: String(a.dataNascimento || a.birth_date || "").trim(),
+      sexo: normalizarSexo(a.sexo || a.sex),
+      estado: String(a.estado || a.state || "").trim().toUpperCase(),
+      cidade: String(a.cidade || a.city || "").trim(),
+      documentos: Array.isArray(a.documentos) ? a.documentos : [],
+      indice: indice + 1
+    }));
+  } else {
+    atletas = [{
+      nome: String(body.nome || "").trim(),
+      cpfOriginal: String(body.cpf || "").trim(),
+      cpf: String(body.cpf || "").replace(/\D/g, ""),
+      email: String(body.email || "").trim(),
+      telefone: String(body.telefone || body.phone || "").trim(),
+      dataNascimento: String(body.dataNascimento || body.birth_date || "").trim(),
+      sexo: normalizarSexo(body.sexo || body.sex),
+      estado: String(body.estado || body.state || "").trim().toUpperCase(),
+      cidade: String(body.cidade || body.city || "").trim(),
+      documentos: Array.isArray(body.documentos) ? body.documentos : [],
+      indice: 1
+    }];
+  }
+
+  for (const atleta of atletas) {
+    if (!atleta.nome || !atleta.email ||
+        !/^\d{11}$/.test(atleta.cpf) ||
+        !validarCpfWorker(atleta.cpf)) {
+      return resposta({
+        sucesso: false,
+        mensagem: `Confira nome, e-mail e CPF do atleta ${atleta.indice}.`
+      }, 400);
+    }
+
+    if (categoriaDupla && !atleta.sexo) {
+      return resposta({
+        sucesso: false,
+        mensagem: `Informe o sexo do atleta ${atleta.indice}.`
+      }, 400);
+    }
+  }
+
+  if (categoriaDupla) {
+    if (atletas[0].cpf === atletas[1].cpf) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Os dois atletas precisam ter CPFs diferentes."
+      }, 400);
+    }
+
+    const composicao = normalizarTexto(categoria.composition);
+    const sexos = atletas.map(a => a.sexo);
+
+    if (composicao.includes("MASCULINA") &&
+        !sexos.every(s => s === "MASCULINO")) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Esta categoria exige dois atletas do sexo masculino."
+      }, 400);
+    }
+
+    if (composicao.includes("FEMININA") &&
+        !sexos.every(s => s === "FEMININO")) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Esta categoria exige duas atletas do sexo feminino."
+      }, 400);
+    }
+
+    if (composicao.includes("MISTA") &&
+        !(sexos.includes("MASCULINO") && sexos.includes("FEMININO"))) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Esta categoria exige uma atleta e um atleta."
+      }, 400);
+    }
+  }
+
+  const categoriaLocal = Number(categoria.is_local) === 1;
+  const obrigatorios = documentosCategoria(categoria.required_documents);
+
+  if (categoriaLocal &&
+      !obrigatorios.includes("COMPROVANTE_RESIDENCIA")) {
+    obrigatorios.push("COMPROVANTE_RESIDENCIA");
+  }
+
+  let valorCentavos = 0;
+  let loteAplicado = null;
+
+  if (!cortesia) {
+    const partesHoje = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Fortaleza",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(new Date());
+
+    const hojeFortaleza =
+      `${partesHoje.find(p => p.type === "year").value}-` +
+      `${partesHoje.find(p => p.type === "month").value}-` +
+      `${partesHoje.find(p => p.type === "day").value}`;
+
+    const lote = await env.DB.prepare(`
+      SELECT id,name,general_amount_cents,local_amount_cents,
+             double_amount_cents,amount_cents
+      FROM batches
+      WHERE event_id=? AND active=1
+        AND date(start_date)<=date(?)
+        AND date(end_date)>=date(?)
+      ORDER BY date(start_date) DESC, created_at DESC
+      LIMIT 1
+    `).bind(evento, hojeFortaleza, hojeFortaleza).first();
+
+    if (!lote) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Não existe lote ativo para este evento na data de hoje."
+      }, 400);
+    }
+
+    valorCentavos = categoriaDupla
+      ? Number(lote.double_amount_cents ??
+          lote.general_amount_cents ??
+          lote.amount_cents ?? 0)
+      : (categoriaLocal
+          ? Number(lote.local_amount_cents ??
+              lote.general_amount_cents ??
+              lote.amount_cents ?? 0)
+          : Number(lote.general_amount_cents ??
+              lote.amount_cents ?? 0));
+
+    if (!Number.isFinite(valorCentavos) || valorCentavos <= 0) {
+      return resposta({
+        sucesso: false,
+        mensagem: "O lote vigente não possui um valor válido para esta categoria."
+      }, 400);
+    }
+
+    loteAplicado = {
+      id: lote.id,
+      nome: lote.name,
+      tipoValor: categoriaDupla ? "dupla" :
+        (categoriaLocal ? "local" : "geral")
+    };
+  }
+
+  const permitidos = new Set([
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ]);
+
+  for (const atleta of atletas) {
+    const porTipo = new Map(
+      atleta.documentos.map(d => [
+        String(d.tipo || "").trim().toUpperCase(), d
+      ])
+    );
+
+    for (const tipo of obrigatorios) {
+      const doc = porTipo.get(tipo);
+      if (!doc || !String(doc.arquivoBase64 || "").trim()) {
+        return resposta({
+          sucesso: false,
+          mensagem: `Anexe o documento obrigatório ${tipo} do atleta ${atleta.indice}.`
+        }, 400);
+      }
+    }
+
+    for (const doc of atleta.documentos) {
+      const tipo = String(doc.tipo || "").trim().toUpperCase();
+      const mime = String(doc.mimeType || "").toLowerCase();
+      const base64 = String(doc.arquivoBase64 || "");
+
+      if (!obrigatorios.includes(tipo)) {
+        return resposta({
+          sucesso: false,
+          mensagem: `Documento não solicitado na categoria: ${tipo}.`
+        }, 400);
+      }
+
+      if (!permitidos.has(mime) || base64.length > 7 * 1024 * 1024) {
+        return resposta({
+          sucesso: false,
+          mensagem: "Os documentos devem ser PDF, JPG, PNG ou WEBP, com até 5 MB cada."
+        }, 400);
+      }
+    }
+  }
+
+  for (const atleta of atletas) {
+    const duplicado = await env.DB.prepare(`
+      SELECT id FROM registrations
+      WHERE event_id=?
+        AND (
+          cpf_normalized=? OR
+          REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),' ','')=?
+        )
+      LIMIT 1
+    `).bind(evento, atleta.cpf, atleta.cpf).first();
+
+    if (duplicado) {
+      return resposta({
+        sucesso: false,
+        mensagem: `O CPF do atleta ${atleta.indice} já possui inscrição neste evento.`
+      }, 409);
+    }
+  }
+
+  if (categoriaDupla) {
+    const pairId = `PAIR-${crypto.randomUUID().toUpperCase()}`;
+    body.__pairId = pairId;
+  }
+
+  const pairId = categoriaDupla ? body.__pairId : null;
+  const idsCriados = [];
+
+  try {
+    // Reserva uma placa-base para a dupla ou uma placa para o atleta individual.
+    const placaAlocada = await env.DB.prepare(`
+      UPDATE events
+      SET last_plate_number = last_plate_number + 1
+      WHERE id = ?
+      RETURNING last_plate_number
+    `).bind(evento).first();
+
+    if (!placaAlocada) {
+      throw new Error("Não foi possível reservar o número da placa.");
+    }
+
+    const numeroPlacaBase = Number(placaAlocada.last_plate_number);
+
+    // Considera apenas a parte numérica antes do hífen.
+    const maximo = await env.DB.prepare(`
+      SELECT MAX(
+        CAST(
+          CASE
+            WHEN instr(registration_number, '-') > 0
+            THEN substr(registration_number, 1, instr(registration_number, '-') - 1)
+            ELSE registration_number
+          END AS INTEGER
+        )
+      ) AS maior
+      FROM registrations
+    `).first();
+
+    const numeroBase = Number(maximo?.maior || 0) + 1;
+    const pagamento = cortesia ? "PAGO" : "PENDENTE";
+    const status = cortesia ? "CONFIRMADO" : "PENDENTE";
+    const observacao = cortesia
+      ? (observacaoOriginal
+          ? `Cortesia | ${observacaoOriginal}`
+          : "Cortesia")
+      : observacaoOriginal;
+
+    const registros = [];
+
+    for (const atleta of atletas) {
+      const sufixo = categoriaDupla ? `-${atleta.indice}` : "";
+      const numeroInscricao = `${numeroBase}${sufixo}`;
+      const numeroPlaca = categoriaDupla
+        ? `${numeroPlacaBase}-${atleta.indice}`
+        : String(numeroPlacaBase);
+      const id = `REG-${crypto.randomUUID().toUpperCase()}`;
+
+      // O valor integral fica apenas no primeiro atleta para não duplicar
+      // a arrecadação nas consultas financeiras existentes.
+      const valorAtleta = atleta.indice === 1 ? valorCentavos : 0;
+
+      await env.DB.prepare(`
+        INSERT INTO registrations (
+          id,registration_number,plate_number,event_id,category_id,
+          name,cpf,cpf_normalized,email,phone,birth_date,state,city,
+          category_name,payment_status,registration_status,amount_cents,
+          notes,created_by,pair_id,sex
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      `).bind(
+        id,
+        numeroInscricao,
+        numeroPlaca,
+        evento,
+        categoria.id,
+        atleta.nome,
+        atleta.cpfOriginal,
+        atleta.cpf,
+        atleta.email,
+        atleta.telefone,
+        atleta.dataNascimento || null,
+        atleta.estado || null,
+        atleta.cidade || null,
+        categoria.name,
+        pagamento,
+        status,
+        valorAtleta,
+        observacao,
+        admin.email,
+        pairId,
+        atleta.sexo || null
+      ).run();
+
+      idsCriados.push(id);
+
+      const arquivos = [];
+
+      for (const doc of atleta.documentos) {
+        const salvo = await uploadDocumentoInscricaoDrive(
+          env,
+          {
+            ...doc,
+            evento,
+            nomeAtleta: atleta.nome,
+            cpf: atleta.cpf
+          },
+          numeroInscricao
+        );
+
+        await env.DB.prepare(`
+          INSERT INTO registration_documents (
+            id,registration_id,file_name,object_key,content_type
+          ) VALUES (?,?,?,?,?)
+        `).bind(
+          `RDOC-${crypto.randomUUID().toUpperCase()}`,
+          id,
+          `${String(doc.tipo).toUpperCase()} - ${String(doc.nome || "documento")}`,
+          `drive:${salvo.fileId}`,
+          String(doc.mimeType || "application/octet-stream")
+        ).run();
+
+        arquivos.push({
+          nome: salvo.nome || doc.nome,
+          fileId: salvo.fileId,
+          mimeType: salvo.mimeType || doc.mimeType,
+          viaWorker: true,
+          tipo: doc.tipo
+        });
+      }
+
+      registros.push({
+        id,
+        numeroInscricao,
+        numeroPlaca,
+        nome: atleta.nome,
+        cpf: atleta.cpfOriginal,
+        email: atleta.email,
+        telefone: atleta.telefone,
+        sexo: atleta.sexo,
+        valor: valorAtleta / 100,
+        arquivos
+      });
+    }
+
     let checkout = null;
     let erroCheckout = "";
+
     if (!cortesia) {
       try {
         checkout = await criarCheckoutInfinitePayWorker(env, {
-          id, numero, evento, nome, email, telefone, valor, categoria: categoria.name
+          id: registros[0].id,
+          numero: numeroBase,
+          evento,
+          nome: atletas[0].nome,
+          email: atletas[0].email,
+          telefone: atletas[0].telefone,
+          valor: valorCentavos / 100,
+          categoria: categoria.name
         });
-        await env.DB.prepare("UPDATE registrations SET order_nsu=?, checkout_url=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?")
-          .bind(checkout.order_nsu, checkout.url, id, evento).run();
+
+        if (categoriaDupla) {
+          await env.DB.prepare(`
+            UPDATE registrations
+            SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP
+            WHERE pair_id=? AND event_id=?
+          `).bind(
+            checkout.order_nsu,
+            checkout.url,
+            pairId,
+            evento
+          ).run();
+        } else {
+          await env.DB.prepare(`
+            UPDATE registrations
+            SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP
+            WHERE id=? AND event_id=?
+          `).bind(
+            checkout.order_nsu,
+            checkout.url,
+            registros[0].id,
+            evento
+          ).run();
+        }
       } catch (e) {
-        erroCheckout = e?.message || "Não foi possível gerar o checkout InfinitePay.";
+        erroCheckout = e?.message ||
+          "Não foi possível gerar o checkout InfinitePay.";
         console.error("FALHA AO GERAR CHECKOUT:", erroCheckout);
       }
     }
-    return resposta({sucesso:true,dados:{criado:true,id,numeroInscricao:numero,numeroPlaca,nome,cpf:body.cpf,email,telefone,categoria:categoria.name,categoriaLocal,lote:loteAplicado,pagamento,statusInscricao:status,valor,evento,arquivos,checkoutUrl:checkout?.url || "",orderNsu:checkout?.order_nsu || "",avisoCheckout:erroCheckout}});
+
+    return resposta({
+      sucesso: true,
+      dados: {
+        criado: true,
+        dupla: categoriaDupla,
+        pairId,
+        id: registros[0].id,
+        ids: registros.map(a => a.id),
+        numeroInscricao: registros[0].numeroInscricao,
+        numeroPlaca: registros[0].numeroPlaca,
+        atletas: registros,
+        categoria: categoria.name,
+        categoriaLocal,
+        lote: loteAplicado,
+        pagamento,
+        statusInscricao: status,
+        valor: valorCentavos / 100,
+        evento,
+        checkoutUrl: checkout?.url || "",
+        orderNsu: checkout?.order_nsu || "",
+        avisoCheckout: erroCheckout
+      }
+    });
+
   } catch (error) {
-    try { await env.DB.prepare(`DELETE FROM registration_documents WHERE registration_id=?`).bind(id).run(); await env.DB.prepare(`DELETE FROM registrations WHERE id=? AND event_id=?`).bind(id,evento).run(); } catch (_) {}
-    console.error("ERRO AO CADASTRAR INSCRIÇÃO D1:",error?.message || String(error));
-    return resposta({sucesso:false,mensagem:error?.message || "Não foi possível cadastrar a inscrição."},500);
+    for (const id of idsCriados) {
+      try {
+        await env.DB.prepare(
+          "DELETE FROM registration_documents WHERE registration_id=?"
+        ).bind(id).run();
+
+        await env.DB.prepare(
+          "DELETE FROM registrations WHERE id=? AND event_id=?"
+        ).bind(id, evento).run();
+      } catch (_) {}
+    }
+
+    console.error(
+      "ERRO AO CADASTRAR INSCRIÇÃO D1:",
+      error?.message || String(error)
+    );
+
+    return resposta({
+      sucesso: false,
+      mensagem: error?.message ||
+        "Não foi possível cadastrar a inscrição."
+    }, 500);
   }
 }
 
+
 async function criarCheckoutInfinitePayWorker(env, dados) {
   const handle = env.INFINITEPAY_HANDLE || "caioforte";
-  const orderNsu = `${dados.evento}-${String(dados.numero).padStart(6,"0")}`;
+  const numeroBase = String(dados.numero).split("-")[0];
+  const orderNsu = `${dados.evento}-${String(numeroBase).padStart(6, "0")}`;
   const isTrail = dados.evento.startsWith("TRAIL");
   const nomeEvento = isTrail ? "Itaitinga Trail Run" : "Itaitinga MTB Race";
   const redirectBase = isTrail
@@ -1601,53 +2038,276 @@ async function criarCheckoutInfinitePayWorker(env, dados) {
   return {url:result.url, order_nsu:result.order_nsu || orderNsu};
 }
 
+
 async function gerarCheckoutInscricao(request, env) {
   const body = await request.json();
   const admin = await validarSessao(body.token, env);
-  if (!admin) return resposta({sucesso:false,mensagem:"Sessão inválida ou expirada."},401);
+
+  if (!admin) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Sessão inválida ou expirada."
+    }, 401);
+  }
+
   const evento = String(body.evento || "").trim().toUpperCase();
   const identificador = String(body.id || "").trim();
-  const item = await env.DB.prepare("SELECT id,registration_number,event_id,name,email,phone,amount_cents,payment_status,checkout_url FROM registrations WHERE event_id=? AND (id=? OR registration_number=?) LIMIT 1")
-    .bind(evento,identificador,identificador).first();
-  if (!item) return resposta({sucesso:false,mensagem:"Inscrição não encontrada."},404);
-  if (String(item.payment_status).toUpperCase() === "PAGO") return resposta({sucesso:false,mensagem:"Esta inscrição já está paga."},400);
-  if (Number(item.amount_cents || 0) <= 0) return resposta({sucesso:false,mensagem:"Inscrições de cortesia ou sem valor não geram checkout."},400);
-  if (item.checkout_url) return resposta({sucesso:true,dados:{checkoutUrl:item.checkout_url,orderNsu:item.order_nsu,reutilizado:true}});
+
+  const item = await env.DB.prepare(`
+    SELECT id,registration_number,event_id,name,email,phone,
+           amount_cents,payment_status,checkout_url,order_nsu,pair_id
+    FROM registrations
+    WHERE event_id=? AND (id=? OR registration_number=?)
+    LIMIT 1
+  `).bind(evento, identificador, identificador).first();
+
+  if (!item) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Inscrição não encontrada."
+    }, 404);
+  }
+
+  let principal = item;
+  let membros = [item];
+
+  if (item.pair_id) {
+    const grupo = await env.DB.prepare(`
+      SELECT id,registration_number,event_id,name,email,phone,
+             amount_cents,payment_status,checkout_url,order_nsu,pair_id
+      FROM registrations
+      WHERE event_id=? AND pair_id=?
+      ORDER BY registration_number
+    `).bind(evento, item.pair_id).all();
+
+    membros = grupo.results || [];
+
+    if (membros.length !== 2) {
+      return resposta({
+        sucesso: false,
+        mensagem: "A dupla não possui os dois atletas cadastrados corretamente."
+      }, 409);
+    }
+
+    principal = membros.find(a => Number(a.amount_cents || 0) > 0);
+
+    if (!principal) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Não foi localizado o valor do pagamento da dupla."
+      }, 409);
+    }
+  }
+
+  if (membros.every(a =>
+    String(a.payment_status || "").toUpperCase() === "PAGO"
+  )) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Esta inscrição já está paga."
+    }, 400);
+  }
+
+  const checkoutExistente =
+    membros.find(a => a.checkout_url)?.checkout_url || "";
+
+  const orderExistente =
+    membros.find(a => a.order_nsu)?.order_nsu || "";
+
+  if (checkoutExistente) {
+    return resposta({
+      sucesso: true,
+      dados: {
+        checkoutUrl: checkoutExistente,
+        orderNsu: orderExistente,
+        reutilizado: true
+      }
+    });
+  }
+
+  if (Number(principal.amount_cents || 0) <= 0) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Inscrição de cortesia ou sem valor não gera checkout."
+    }, 400);
+  }
+
   try {
-    const checkout = await criarCheckoutInfinitePayWorker(env,{numero:item.registration_number,evento,nome:item.name,email:item.email,telefone:item.phone,valor:Number(item.amount_cents)/100});
-    await env.DB.prepare("UPDATE registrations SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(checkout.order_nsu,checkout.url,item.id).run();
-    return resposta({sucesso:true,dados:{checkoutUrl:checkout.url,orderNsu:checkout.order_nsu}});
-  } catch(e) { return resposta({sucesso:false,mensagem:e?.message || "Falha ao gerar checkout."},502); }
+    const checkout = await criarCheckoutInfinitePayWorker(env, {
+      numero: String(principal.registration_number).split("-")[0],
+      evento,
+      nome: principal.name,
+      email: principal.email,
+      telefone: principal.phone,
+      valor: Number(principal.amount_cents) / 100
+    });
+
+    if (item.pair_id) {
+      await env.DB.prepare(`
+        UPDATE registrations
+        SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP
+        WHERE event_id=? AND pair_id=?
+      `).bind(
+        checkout.order_nsu,
+        checkout.url,
+        evento,
+        item.pair_id
+      ).run();
+    } else {
+      await env.DB.prepare(`
+        UPDATE registrations
+        SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP
+        WHERE id=?
+      `).bind(
+        checkout.order_nsu,
+        checkout.url,
+        principal.id
+      ).run();
+    }
+
+    return resposta({
+      sucesso: true,
+      dados: {
+        checkoutUrl: checkout.url,
+        orderNsu: checkout.order_nsu
+      }
+    });
+
+  } catch (e) {
+    return resposta({
+      sucesso: false,
+      mensagem: e?.message || "Falha ao gerar checkout."
+    }, 502);
+  }
 }
+
+
 
 async function processarWebhookInfinitePayWorker(request, env) {
   const body = await request.json();
+
   const orderNsu = String(body.order_nsu || "").trim();
   const transactionNsu = String(body.transaction_nsu || "").trim();
-  if (!orderNsu || !transactionNsu || !body.invoice_slug) return resposta({sucesso:false,mensagem:"Webhook incompleto."},400);
-  const item = await env.DB.prepare("SELECT * FROM registrations WHERE order_nsu=? LIMIT 1").bind(orderNsu).first();
-  if (!item) return resposta({sucesso:false,mensagem:"Pedido não localizado."},404);
+
+  if (!orderNsu || !transactionNsu || !body.invoice_slug) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Webhook incompleto."
+    }, 400);
+  }
+
+  const item = await env.DB.prepare(`
+    SELECT *
+    FROM registrations
+    WHERE order_nsu=?
+    ORDER BY amount_cents DESC
+    LIMIT 1
+  `).bind(orderNsu).first();
+
+  if (!item) {
+    return resposta({
+      sucesso: false,
+      mensagem: "Pedido não localizado."
+    }, 404);
+  }
+
   const metodoRaw = String(body.capture_method || "").toLowerCase();
-  const metodo = metodoRaw === "credit_card" ? "Cartão de crédito" : metodoRaw === "pix" ? "PIX" : metodoRaw;
-  await env.DB.prepare("UPDATE registrations SET payment_status='PAGO',registration_status='CONFIRMADO',payment_method=?,transaction_nsu=?,payment_proof_key=?,payment_date=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-    .bind(metodo,transactionNsu,String(body.receipt_url || ""),item.id).run();
-  // O Apps Script permanece apenas como serviço de e-mail nesta etapa.
-  // A tabela impede que webhooks repetidos enviem o mesmo e-mail mais de uma vez.
+  const metodo = metodoRaw === "credit_card"
+    ? "Cartão de crédito"
+    : metodoRaw === "pix"
+      ? "PIX"
+      : metodoRaw;
+
+  await env.DB.prepare(`
+    UPDATE registrations
+    SET
+      payment_status='PAGO',
+      registration_status='CONFIRMADO',
+      payment_method=?,
+      transaction_nsu=?,
+      payment_proof_key=?,
+      payment_date=CURRENT_TIMESTAMP,
+      updated_at=CURRENT_TIMESTAMP
+    WHERE order_nsu=?
+  `).bind(
+    metodo,
+    transactionNsu,
+    String(body.receipt_url || ""),
+    orderNsu
+  ).run();
+
+  // Mantém a proteção contra notificações duplicadas.
   try {
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS registration_email_notifications (order_nsu TEXT PRIMARY KEY, sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
-    const reservaEmail = await env.DB.prepare(`INSERT OR IGNORE INTO registration_email_notifications (order_nsu) VALUES (?)`).bind(orderNsu).run();
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS registration_email_notifications (
+        order_nsu TEXT PRIMARY KEY,
+        sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `).run();
+
+    const reservaEmail = await env.DB.prepare(`
+      INSERT OR IGNORE INTO registration_email_notifications (order_nsu)
+      VALUES (?)
+    `).bind(orderNsu).run();
+
     const reservado = Number(reservaEmail?.meta?.changes || 0) > 0;
+
     if (reservado && env.GAS_WEBAPP_URL && env.GAS_UPLOAD_SECRET) {
-      const emailResp = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"emailPagamentoConfirmadoWorker",internalSecret:env.GAS_UPLOAD_SECRET,dados:{numeroInscricao:item.registration_number,nome:item.name,email:item.email,categoria:item.category_name,valor:Number(item.amount_cents||0)/100,evento:item.event_id}}),redirect:"follow"});
+      const emailResp = await fetch(env.GAS_WEBAPP_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "text/plain;charset=utf-8"
+        },
+        body: JSON.stringify({
+          action: "emailPagamentoConfirmadoWorker",
+          internalSecret: env.GAS_UPLOAD_SECRET,
+          dados: {
+            numeroInscricao: item.registration_number,
+            nome: item.name,
+            email: item.email,
+            categoria: item.category_name,
+            valor: Number(item.amount_cents || 0) / 100,
+            evento: item.event_id
+          }
+        }),
+        redirect: "follow"
+      });
+
       const emailRaw = await emailResp.text();
-      let emailJson = {}; try { emailJson = JSON.parse(emailRaw); } catch (_) {}
+      let emailJson = {};
+
+      try {
+        emailJson = JSON.parse(emailRaw);
+      } catch (_) {}
+
       if (!emailResp.ok || emailJson.sucesso !== true) {
-        await env.DB.prepare(`DELETE FROM registration_email_notifications WHERE order_nsu=?`).bind(orderNsu).run();
-        console.error("Apps Script não confirmou o envio do e-mail:", emailRaw.slice(0,500));
+        await env.DB.prepare(`
+          DELETE FROM registration_email_notifications
+          WHERE order_nsu=?
+        `).bind(orderNsu).run();
+
+        console.error(
+          "Apps Script não confirmou o envio do e-mail:",
+          emailRaw.slice(0, 500)
+        );
       }
     }
-  } catch(e) { console.error("Falha ao solicitar e-mail de confirmação:",e?.message || String(e)); }
-  return resposta({sucesso:true,dados:{atualizado:true,order_nsu:orderNsu,transaction_nsu:transactionNsu}});
+  } catch (e) {
+    console.error(
+      "Falha ao solicitar e-mail de confirmação:",
+      e?.message || String(e)
+    );
+  }
+
+  return resposta({
+    sucesso: true,
+    dados: {
+      atualizado: true,
+      order_nsu: orderNsu,
+      transaction_nsu: transactionNsu,
+      pairId: item.pair_id || null
+    }
+  });
 }
 
 function validarCpfWorker(cpf) {
@@ -1671,7 +2331,7 @@ async function obterDetalheInscricao(request, env) {
     SELECT id, registration_number, name, cpf, email, phone, category_name,
       payment_status, registration_status, amount_cents, created_at, notes,
       order_nsu, payment_method, transaction_nsu, payment_proof_key, payment_date, checkout_url,
-      birth_date, state, city, pcd, team, event_id
+      birth_date, state, city, pcd, team, event_id,
     FROM registrations
     WHERE event_id = ? AND (registration_number = ? OR id = ?)
     LIMIT 1
@@ -1690,6 +2350,9 @@ async function obterDetalheInscricao(request, env) {
     dataPagamento: item.payment_date || "", checkoutUrl: item.checkout_url || "",
     dataNascimento: item.birth_date || "", estado: item.state || "", cidade: item.city || "",
     pcd: item.pcd || "", equipe: item.team || "", evento: item.event_id,
+sexo: item.sex || "",
+pairId: item.pair_id || "",
+
     arquivos, documentos: arquivos
   }});
 }
