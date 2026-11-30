@@ -1492,7 +1492,7 @@ async function cadastrarInscricaoD1(request, env) {
   const categoriaNome = String(body.categoria || "").trim();
   const cortesia = body.cortesia === true ||
     String(body.cortesia || "").toLowerCase() === "true";
-  const observacaoOriginal = String(body.observacao || "").trim();
+  const observacaoOriginal = isPublic ? "" : String(body.observacao || "").trim();
 
   if (!categoriaNome) {
     return resposta({
@@ -3094,7 +3094,11 @@ export default {
             composition: c.composition || "LIVRE",
             isLocal,
             maxAge: c.max_age == null ? null : Number(c.max_age),
-            requiredDocuments: documentosCategoria(c.required_documents),
+            requiredDocuments: (() => {
+              const docs = documentosCategoria(c.required_documents);
+              if (Number(c.is_local) === 1 && !docs.includes("COMPROVANTE_RESIDENCIA")) docs.push("COMPROVANTE_RESIDENCIA");
+              return docs;
+            })(),
             price: valorCentavos > 0 ? valorCentavos / 100 : null,
             description: isTeam
               ? "Inscrição conjunta para dois atletas • Percurso 50 km"
