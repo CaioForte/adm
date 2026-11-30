@@ -1045,60 +1045,32 @@
         "
       >
 
-        <label>
-          <input type="checkbox" value="numeroInscricao" checked>
-          Número da inscrição
-        </label>
-
-        <label>
-          <input type="checkbox" value="numeroPlaca" checked>
-          Número da placa
-        </label>
-
-        <label>
-          <input type="checkbox" value="nome" checked>
-          Nome
-        </label>
-
-        <label>
-          <input type="checkbox" value="cpf" checked>
-          CPF
-        </label>
-
-        <label>
-          <input type="checkbox" value="email">
-          E-mail
-        </label>
-
-        <label>
-          <input type="checkbox" value="telefone">
-          Telefone
-        </label>
-
-        <label>
-          <input type="checkbox" value="categoria" checked>
-          Categoria
-        </label>
-
-        <label>
-          <input type="checkbox" value="valor">
-          Valor
-        </label>
-
-        <label>
-          <input type="checkbox" value="pagamento">
-          Pagamento
-        </label>
-
-        <label>
-          <input type="checkbox" value="statusInscricao">
-          Status da inscrição
-        </label>
-
-        <label>
-          <input type="checkbox" value="dataInscricao">
-          Data da inscrição
-        </label>
+        <label><input type="checkbox" value="numeroInscricao" checked> Número da inscrição</label>
+        <label><input type="checkbox" value="numeroPlaca" checked> Número da placa</label>
+        <label><input type="checkbox" value="nome" checked> Nome (atleta 1)</label>
+        <label><input type="checkbox" value="cpf" checked> CPF (atleta 1)</label>
+        <label><input type="checkbox" value="email"> E-mail (atleta 1)</label>
+        <label><input type="checkbox" value="telefone"> Telefone (atleta 1)</label>
+        <label><input type="checkbox" value="dataNascimento"> Data de nascimento (atleta 1)</label>
+        <label><input type="checkbox" value="sexo"> Sexo (atleta 1)</label>
+        <label><input type="checkbox" value="estado"> Estado (atleta 1)</label>
+        <label><input type="checkbox" value="cidade"> Cidade (atleta 1)</label>
+        <label><input type="checkbox" value="pcd"> PCD (atleta 1)</label>
+        <label><input type="checkbox" value="equipe"> Equipe (atleta 1)</label>
+        <label><input type="checkbox" value="nome2"> Nome (atleta 2)</label>
+        <label><input type="checkbox" value="cpf2"> CPF (atleta 2)</label>
+        <label><input type="checkbox" value="email2"> E-mail (atleta 2)</label>
+        <label><input type="checkbox" value="telefone2"> Telefone (atleta 2)</label>
+        <label><input type="checkbox" value="dataNascimento2"> Data de nascimento (atleta 2)</label>
+        <label><input type="checkbox" value="sexo2"> Sexo (atleta 2)</label>
+        <label><input type="checkbox" value="estado2"> Estado (atleta 2)</label>
+        <label><input type="checkbox" value="cidade2"> Cidade (atleta 2)</label>
+        <label><input type="checkbox" value="pcd2"> PCD (atleta 2)</label>
+        <label><input type="checkbox" value="equipe2"> Equipe (atleta 2)</label>
+        <label><input type="checkbox" value="categoria" checked> Categoria</label>
+        <label><input type="checkbox" value="pagamento"> Pagamento</label>
+        <label><input type="checkbox" value="statusInscricao"> Status da inscrição</label>
+        <label><input type="checkbox" value="dataInscricao"> Data da inscrição</label>
 
       </div>
 
@@ -1273,6 +1245,17 @@
               <option value="">Selecione primeiro o estado</option>
             </select>
           </label>
+          <label class="registration-field">
+            <small>PCD</small>
+            <select id="newPcd">
+              <option value="NAO">Não</option>
+              <option value="SIM">Sim</option>
+            </select>
+          </label>
+          <label class="registration-field">
+            <small>EQUIPE</small>
+            <input id="newEquipe" type="text" maxlength="120" placeholder="Nome da equipe (opcional)">
+          </label>
 
           <section id="duplaAthleteFields" class="registration-field wide" hidden style="border:1px solid var(--border,#d9d9d9);border-radius:12px;padding:16px;margin:8px 0;">
             <div style="font-weight:800;margin-bottom:12px;">SEGUNDO ATLETA DA DUPLA</div>
@@ -1316,6 +1299,17 @@
                 <select id="newCidade2" disabled>
                   <option value="">Selecione primeiro o estado</option>
                 </select>
+              </label>
+              <label class="registration-field">
+                <small>PCD</small>
+                <select id="newPcd2" disabled>
+                  <option value="NAO">Não</option>
+                  <option value="SIM">Sim</option>
+                </select>
+              </label>
+              <label class="registration-field">
+                <small>EQUIPE</small>
+                <input id="newEquipe2" type="text" maxlength="120" placeholder="Nome da equipe (opcional)" disabled>
               </label>
             </div>
           </section>
