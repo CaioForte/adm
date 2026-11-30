@@ -1546,6 +1546,8 @@ async function cadastrarInscricaoD1(request, env) {
       sexo: normalizarSexo(a.sexo || a.sex),
       estado: String(a.estado || a.state || "").trim().toUpperCase(),
       cidade: String(a.cidade || a.city || "").trim(),
+      pcd: String(a.pcd || "").trim().toUpperCase(),
+      equipe: String(a.equipe || a.team || "").trim(),
       documentos: Array.isArray(a.documentos) ? a.documentos : [],
       indice: indice + 1
     }));
@@ -1560,6 +1562,8 @@ async function cadastrarInscricaoD1(request, env) {
       sexo: normalizarSexo(body.sexo || body.sex),
       estado: String(body.estado || body.state || "").trim().toUpperCase(),
       cidade: String(body.cidade || body.city || "").trim(),
+      pcd: String(body.pcd || "").trim().toUpperCase(),
+      equipe: String(body.equipe || body.team || "").trim(),
       documentos: Array.isArray(body.documentos) ? body.documentos : [],
       indice: 1
     }];
@@ -1814,10 +1818,10 @@ async function cadastrarInscricaoD1(request, env) {
       await env.DB.prepare(`
         INSERT INTO registrations (
           id,registration_number,plate_number,event_id,category_id,
-          name,cpf,cpf_normalized,email,phone,birth_date,state,city,
+          name,cpf,cpf_normalized,email,phone,birth_date,state,city,pcd,team,
           category_name,payment_status,registration_status,amount_cents,
           notes,created_by,pair_id,sex
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       `).bind(
         id,
         numeroInscricao,
@@ -1832,6 +1836,8 @@ async function cadastrarInscricaoD1(request, env) {
         atleta.dataNascimento || null,
         atleta.estado || null,
         atleta.cidade || null,
+        atleta.pcd || "NAO",
+        atleta.equipe || null,
         categoria.name,
         pagamento,
         status,
