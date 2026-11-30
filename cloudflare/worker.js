@@ -3029,12 +3029,12 @@ async function consultarInscricaoPublica(request, env) {
   try {
     const body = await request.json().catch(() => ({}));
     const evento = String(body.evento || "").trim().toUpperCase();
-    const cpf = String(body.cpf || "").replace(/\\D/g, "");
+    const cpf = String(body.cpf || "").replace(/\D/g, "");
 
     if (!evento || evento.length > 100) {
       return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
     }
-    if (!/^\\d{11}$/.test(cpf)) {
+    if (!/^\d{11}$/.test(cpf)) {
       return resposta({ sucesso: false, mensagem: "Informe um CPF válido com 11 números." }, 400);
     }
 
