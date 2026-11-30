@@ -1592,217 +1592,104 @@ function obterInscricoesFiltradas_() {
    ===================================================== */
 
 function exportarInscricoes_() {
-
-  const registros =
-    obterInscricoesFiltradas_();
-
-
+  const registros = obterInscricoesFiltradas_();
   if (!registros.length) {
-
-    notificar(
-      "warning",
-      "NADA PARA EXPORTAR",
-      "Nenhuma inscrição corresponde aos filtros atuais."
-    );
-
+    notificar("warning", "NADA PARA EXPORTAR", "Nenhuma inscrição corresponde aos filtros atuais.");
     return;
   }
 
-
-  const selecionados =
-    [
-      ...document.querySelectorAll(
-        "#exportFields input[type='checkbox']:checked"
-      )
-    ];
-
-
+  const selecionados = [...document.querySelectorAll("#exportFields input[type='checkbox']:checked")];
   if (!selecionados.length) {
-
-    notificar(
-      "warning",
-      "SELECIONE OS CAMPOS",
-      "Escolha pelo menos uma informação para exportar."
-    );
-
+    notificar("warning", "SELECIONE OS CAMPOS", "Escolha pelo menos uma informação para exportar.");
     return;
   }
-
 
   const campos = {
-
-    numeroInscricao: {
-      titulo: "Número da inscrição"
-    },
-
-    numeroPlaca: {
-      titulo: "Número da placa"
-    },
-
-    nome: {
-      titulo: "Nome"
-    },
-
-    cpf: {
-      titulo: "CPF"
-    },
-
-    email: {
-      titulo: "E-mail"
-    },
-
-    telefone: {
-      titulo: "Telefone"
-    },
-
-    categoria: {
-      titulo: "Categoria"
-    },
-
-    valor: {
-      titulo: "Valor"
-    },
-
-    pagamento: {
-      titulo: "Pagamento"
-    },
-
-    statusInscricao: {
-      titulo: "Status da inscrição"
-    },
-
-    dataInscricao: {
-      titulo: "Data da inscrição"
-    }
-
+    numeroInscricao: "Número da inscrição",
+    numeroPlaca: "Número da placa",
+    nome: "Nome (atleta 1)",
+    cpf: "CPF (atleta 1)",
+    email: "E-mail (atleta 1)",
+    telefone: "Telefone (atleta 1)",
+    dataNascimento: "Data de nascimento (atleta 1)",
+    sexo: "Sexo (atleta 1)",
+    estado: "Estado (atleta 1)",
+    cidade: "Cidade (atleta 1)",
+    pcd: "PCD (atleta 1)",
+    equipe: "Equipe (atleta 1)",
+    nome2: "Nome (atleta 2)",
+    cpf2: "CPF (atleta 2)",
+    email2: "E-mail (atleta 2)",
+    telefone2: "Telefone (atleta 2)",
+    dataNascimento2: "Data de nascimento (atleta 2)",
+    sexo2: "Sexo (atleta 2)",
+    estado2: "Estado (atleta 2)",
+    cidade2: "Cidade (atleta 2)",
+    pcd2: "PCD (atleta 2)",
+    equipe2: "Equipe (atleta 2)",
+    categoria: "Categoria",
+    pagamento: "Pagamento",
+    statusInscricao: "Status da inscrição",
+    dataInscricao: "Data da inscrição"
   };
 
+  // O Worker grava cada integrante da dupla em um registro próprio.
+  // Agrupamos pelo pairId para gerar uma única linha com os dados dos dois atletas.
+  const grupos = new Map();
+  registros.forEach(registro => {
+    const chave = registro.pairId || registro.id || registro.numeroInscricao;
+    if (!grupos.has(chave)) grupos.set(chave, []);
+    grupos.get(chave).push(registro);
+  });
 
-  const chaves =
-    selecionados.map(
-      checkbox => checkbox.value
-    );
-
-
-  const cabecalho =
-    chaves.map(
-      chave =>
-        (campos[chave]?.titulo || chave)
-          .toLocaleUpperCase("pt-BR")
-    );
-
-
-  const linhas =
-    registros.map(registro =>
-
-      chaves.map(chave => {
-
-        let valor =
-          registro[chave] ?? "";
-
-
-        if (chave === "valor") {
-
-          valor =
-            Number(valor || 0)
-              .toFixed(2)
-              .replace(".", ",");
-
-        }
-
-
-        // A conversão é aplicada somente ao arquivo exportado;
-        // os dados originais armazenados no sistema permanecem inalterados.
-        return String(valor ?? "")
-          .toLocaleUpperCase("pt-BR");
-
-      })
-
-    );
-
-
-  const escaparCsv = valor => {
-
-    const texto =
-      String(valor ?? "")
-        .replaceAll('"', '""');
-
-    return `"${texto}"`;
-
-  };
-
-
-  const csv =
+  const linhasDados = [...grupos.values()].map(grupo => {
+    const ordenados = [...grupo].sort((a, b) => {
+      const indice = valor => /-2$/.test(String(valor.numeroInscricao || "")) ? 2 : 1;
+      return indice(a) - indice(b);
+    });
+    const atleta1 = ordenados[0] || {};
+    const atleta2 = ordenados[1] || {};
+    const base = {
+      ...atleta1,
+      numeroInscricao: String(atleta1.numeroInscricao || "").replace(/-1$/, ""),
+      numeroPlaca: String(atleta1.numeroPlaca || "").replace(/-1$/, "")
+    };
     [
-      cabecalho,
-      ...linhas
-    ]
-      .map(
-        linha =>
-          linha
-            .map(escaparCsv)
-            .join(";")
-      )
-      .join("\r\n");
+      ["nome","nome"],["cpf","cpf"],["email","email"],["telefone","telefone"],
+      ["dataNascimento","dataNascimento"],["sexo","sexo"],["estado","estado"],
+      ["cidade","cidade"],["pcd","pcd"],["equipe","equipe"]
+    ].forEach(([origem,destino]) => { base[destino] = atleta1[origem] ?? ""; });
+    [
+      ["nome","nome2"],["cpf","cpf2"],["email","email2"],["telefone","telefone2"],
+      ["dataNascimento","dataNascimento2"],["sexo","sexo2"],["estado","estado2"],
+      ["cidade","cidade2"],["pcd","pcd2"],["equipe","equipe2"]
+    ].forEach(([origem,destino]) => { base[destino] = atleta2[origem] ?? ""; });
+    return base;
+  });
 
-
-  const blob =
-    new Blob(
-      [
-        "\uFEFF" +
-        csv
-      ],
-      {
-        type:
-          "text/csv;charset=utf-8;"
-      }
-    );
-
-
-  const url =
-    URL.createObjectURL(blob);
-
-
-  const link =
-    document.createElement("a");
-
-
-  const evento =
-    EVENTO_ATUAL === "TRAIL2026"
-      ? "TRAIL"
-      : "MTB";
-
-
-  const hoje =
-    new Date()
-      .toLocaleDateString("pt-BR")
-      .replaceAll("/", "-");
-
-
-  link.href = url;
-
-  link.download =
-    `INSCRICOES_${evento}_2026_${hoje}.csv`;
-
-
-  document.body.appendChild(link);
-
-  link.click();
-
-  link.remove();
-
-  URL.revokeObjectURL(url);
-
-
-  fecharModalExportacao_();
-
-
-  notificar(
-    "success",
-    "EXPORTAÇÃO CONCLUÍDA",
-    `${registros.length} inscrição(ões) exportada(s).`
+  const chaves = selecionados.map(checkbox => checkbox.value);
+  const cabecalho = chaves.map(chave => (campos[chave] || chave).toLocaleUpperCase("pt-BR"));
+  const linhas = linhasDados.map(registro =>
+    chaves.map(chave => String(registro[chave] ?? "").toLocaleUpperCase("pt-BR"))
   );
+  const escaparCsv = valor => '"' + String(valor ?? "").replaceAll('"', '""') + '"';
+  const csv = [cabecalho, ...linhas]
+    .map(linha => linha.map(escaparCsv).join(";"))
+    .join("\r\n");
 
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const evento = EVENTO_ATUAL === "TRAIL2026" ? "TRAIL" : "MTB";
+  const hoje = new Date().toLocaleDateString("pt-BR").replaceAll("/", "-");
+  link.href = url;
+  link.download = `INSCRICOES_${evento}_2026_${hoje}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  fecharModalExportacao_();
+  notificar("success", "EXPORTAÇÃO CONCLUÍDA", `${linhasDados.length} inscrição(ões) exportada(s).`);
 }
 
 /* =====================================================
@@ -3020,7 +2907,7 @@ function atualizarModoDuplaCadastro_() {
     if (el) el.required = dupla;
   });
 
-  const idsSegundo = ["newNome2","newCpf2","newSexo2","newEmail2","newTelefone2","newDataNascimento2","newEstado2","newCidade2"];
+  const idsSegundo = ["newNome2","newCpf2","newSexo2","newEmail2","newTelefone2","newDataNascimento2","newEstado2","newCidade2","newPcd2","newEquipe2"];
   idsSegundo.forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -5250,6 +5137,8 @@ registrationForm?.addEventListener("submit", async e => {
     dataNascimento: document.getElementById("newDataNascimento")?.value || "",
     cidade: document.getElementById("newCidade")?.value.trim() || "",
     estado: document.getElementById("newEstado")?.value.trim().toUpperCase() || "",
+    pcd: document.getElementById("newPcd")?.value || "NAO",
+    equipe: document.getElementById("newEquipe")?.value.trim() || "",
     categoria: categoriaNome,
     valor: document.getElementById("newValor").value,
     observacao: document.getElementById("newObservacao").value.trim(),
@@ -5307,7 +5196,9 @@ registrationForm?.addEventListener("submit", async e => {
       telefone: document.getElementById("newTelefone2").value.trim(),
       dataNascimento: document.getElementById("newDataNascimento2").value,
       estado: document.getElementById("newEstado2").value.trim().toUpperCase(),
-      cidade: document.getElementById("newCidade2").value.trim()
+      cidade: document.getElementById("newCidade2").value.trim(),
+      pcd: document.getElementById("newPcd2").value || "NAO",
+      equipe: document.getElementById("newEquipe2").value.trim()
     };
     const primeiro = {
       nome: payload.nome,
@@ -5317,7 +5208,9 @@ registrationForm?.addEventListener("submit", async e => {
       telefone: payload.telefone,
       dataNascimento: payload.dataNascimento,
       estado: payload.estado,
-      cidade: payload.cidade
+      cidade: payload.cidade,
+      pcd: payload.pcd,
+      equipe: payload.equipe
     };
 
     for (const [numero, atleta] of [[1, primeiro], [2, segundo]]) {
