@@ -3019,6 +3019,75 @@ async function gerenciarPatrocinios(request, env) {
   }
 }
 
+
+
+/* =====================================================
+   CONSULTA PÚBLICA DE INSCRIÇÃO POR CPF
+   Retorna somente dados básicos da inscrição.
+   ===================================================== */
+async function consultarInscricaoPublica(request, env) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const evento = String(body.evento || "").trim().toUpperCase();
+    const cpf = String(body.cpf || "").replace(/\\D/g, "");
+
+    if (!evento || evento.length > 100) {
+      return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
+    }
+    if (!/^\\d{11}$/.test(cpf)) {
+      return resposta({ sucesso: false, mensagem: "Informe um CPF válido com 11 números." }, 400);
+    }
+
+    const atleta = await env.DB.prepare(`
+      SELECT id, registration_number, plate_number, name, category_name,
+             payment_status, registration_status, pair_id
+      FROM registrations
+      WHERE event_id = ? AND cpf_normalized = ?
+      LIMIT 1
+    `).bind(evento, cpf).first();
+
+    if (!atleta) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Não encontramos uma inscrição para este CPF neste evento."
+      }, 404);
+    }
+
+    let registros = [atleta];
+    if (atleta.pair_id) {
+      const dupla = await env.DB.prepare(`
+        SELECT id, registration_number, plate_number, name, category_name,
+               payment_status, registration_status, pair_id
+        FROM registrations
+        WHERE event_id = ? AND pair_id = ?
+        ORDER BY registration_number
+      `).bind(evento, atleta.pair_id).all();
+      if (dupla.results?.length) registros = dupla.results;
+    }
+
+    return resposta({
+      sucesso: true,
+      dados: {
+        dupla: Boolean(atleta.pair_id),
+        categoria: atleta.category_name || "",
+        pagamento: atleta.payment_status || "",
+        statusInscricao: atleta.registration_status || "",
+        atletas: registros.map(item => ({
+          nome: item.name || "",
+          numeroInscricao: item.registration_number || "",
+          numeroPlaca: item.plate_number == null ? "" : String(item.plate_number),
+          pagamento: item.payment_status || "",
+          statusInscricao: item.registration_status || ""
+        }))
+      }
+    });
+  } catch (erro) {
+    console.error("ERRO NA CONSULTA PÚBLICA:", erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "Não foi possível consultar a inscrição. Tente novamente." }, 500);
+  }
+}
+
+
 export default {
 
   async fetch(request, env) {
@@ -3186,6 +3255,10 @@ export default {
       }
 
 
+
+      if (url.pathname === "/public/registration-lookup" && request.method === "POST") {
+        return await consultarInscricaoPublica(request, env);
+      }
 
       if (url.pathname === "/public/registrations" && request.method === "POST") {
         return await cadastrarInscricaoD1(request, env);
