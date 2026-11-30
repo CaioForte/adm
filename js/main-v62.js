@@ -2911,7 +2911,8 @@ function atualizarModoDuplaCadastro_() {
     const el = document.getElementById(id);
     if (!el) return;
     el.disabled = !dupla;
-    el.required = dupla;
+    // Nome da equipe é opcional para ambos os atletas.
+    el.required = dupla && id !== "newEquipe2";
     if (!dupla) el.value = "";
   });
 }
