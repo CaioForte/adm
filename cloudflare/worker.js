@@ -3040,25 +3040,60 @@ export default {
       if (url.pathname === "/public/categories" && request.method === "GET") {
         const evento = String(url.searchParams.get("evento") || "MTB2026").trim().toUpperCase();
         if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
-        const result = await env.DB.prepare(`
-          SELECT id, name, max_age, is_local, participation_type, composition
-          FROM categories
-          WHERE event_id = ? AND active = 1
-          ORDER BY name COLLATE NOCASE
-        `).bind(evento).all();
-        const categorias = (result.results || []).map(c => ({
-          id: c.id,
-          name: c.name,
-          type: String(c.participation_type || "INDIVIDUAL") === "DUPLA" ? "Dupla (2 atletas)" : "Individual",
-          isTeam: String(c.participation_type || "INDIVIDUAL") === "DUPLA",
-          participationType: c.participation_type || "INDIVIDUAL",
-          composition: c.composition || "LIVRE",
-          isLocal: Number(c.is_local) === 1,
-          maxAge: c.max_age == null ? null : Number(c.max_age),
-          description: String(c.participation_type || "INDIVIDUAL") === "DUPLA"
-            ? "Inscrição conjunta para dois atletas • Percurso 50 km"
-            : "Categoria individual • Percurso 50 km"
-        }));
+
+        const partesHoje = new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/Fortaleza",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit"
+        }).formatToParts(new Date());
+        const hojeFortaleza =
+          `${partesHoje.find(p => p.type === "year").value}-` +
+          `${partesHoje.find(p => p.type === "month").value}-` +
+          `${partesHoje.find(p => p.type === "day").value}`;
+
+        const [result, lote] = await Promise.all([
+          env.DB.prepare(`
+            SELECT id, name, max_age, is_local, participation_type, composition
+            FROM categories
+            WHERE event_id = ? AND active = 1
+            ORDER BY name COLLATE NOCASE
+          `).bind(evento).all(),
+          env.DB.prepare(`
+            SELECT general_amount_cents, local_amount_cents, double_amount_cents, amount_cents
+            FROM batches
+            WHERE event_id = ? AND active = 1
+              AND date(start_date) <= date(?)
+              AND date(end_date) >= date(?)
+            ORDER BY date(start_date) DESC, created_at DESC
+            LIMIT 1
+          `).bind(evento, hojeFortaleza, hojeFortaleza).first()
+        ]);
+
+        const categorias = (result.results || []).map(c => {
+          const isTeam = String(c.participation_type || "INDIVIDUAL") === "DUPLA";
+          const isLocal = Number(c.is_local) === 1;
+          const valorCentavos = isTeam
+            ? Number(lote?.double_amount_cents ?? lote?.general_amount_cents ?? lote?.amount_cents ?? 0)
+            : (isLocal
+                ? Number(lote?.local_amount_cents ?? lote?.general_amount_cents ?? lote?.amount_cents ?? 0)
+                : Number(lote?.general_amount_cents ?? lote?.amount_cents ?? 0));
+
+          return {
+            id: c.id,
+            name: c.name,
+            type: isTeam ? "Dupla (2 atletas)" : "Individual",
+            isTeam,
+            participationType: c.participation_type || "INDIVIDUAL",
+            composition: c.composition || "LIVRE",
+            isLocal,
+            maxAge: c.max_age == null ? null : Number(c.max_age),
+            price: valorCentavos > 0 ? valorCentavos / 100 : null,
+            description: isTeam
+              ? "Inscrição conjunta para dois atletas • Percurso 50 km"
+              : "Categoria individual • Percurso 50 km"
+          };
+        });
         return resposta({ sucesso: true, dados: { evento, categorias } });
       }
 
