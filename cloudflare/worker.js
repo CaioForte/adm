@@ -1454,10 +1454,124 @@ async function uploadDocumentoInscricaoDrive(env, body, numero) {
   return result.dados;
 }
 
+
+async function cadastrarInscricaoDuplaD1(body, env, admin) {
+  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
+  const categoriaNome = String(body.categoria || "").trim();
+  const observacaoOriginal = String(body.observacao || "").trim();
+  const cortesia = body.cortesia === true || String(body.cortesia || "").toLowerCase() === "true";
+  const entrada = Array.isArray(body.atletas) ? body.atletas : [];
+  if (entrada.length !== 2) return resposta({sucesso:false,mensagem:"Para cadastrar uma dupla, informe os dados dos dois atletas."},400);
+  const eventoExiste = await env.DB.prepare("SELECT id FROM events WHERE id=? LIMIT 1").bind(evento).first();
+  if (!eventoExiste) return resposta({sucesso:false,mensagem:"Evento não encontrado ou não cadastrado no sistema."},400);
+  const categoria = await env.DB.prepare("SELECT id,name,required_documents,is_local,participation_type,composition FROM categories WHERE event_id=? AND active=1 AND lower(name)=lower(?) LIMIT 1").bind(evento,categoriaNome).first();
+  if (!categoria) return resposta({sucesso:false,mensagem:"Categoria não encontrada ou inativa para o evento selecionado."},404);
+  if (String(categoria.participation_type || "INDIVIDUAL").toUpperCase() !== "DUPLA") return resposta({sucesso:false,mensagem:"A categoria selecionada não está configurada para inscrição em dupla."},400);
+
+  const atletas = entrada.map((a,i)=>({
+    nome:String(a && a.nome || "").trim(),
+    cpf:String(a && a.cpf || "").replace(/\D/g,""),
+    email:String(a && a.email || "").trim(),
+    telefone:String(a && a.telefone || "").trim(),
+    dataNascimento:String(a && (a.dataNascimento || a.birth_date) || "").trim(),
+    estado:String(a && (a.estado || a.state) || "").trim().toUpperCase(),
+    cidade:String(a && (a.cidade || a.city) || "").trim(),
+    sexo:String(a && (a.sexo || a.sex) || "").trim().toUpperCase(),
+    documentos:Array.isArray(a && a.documentos) ? a.documentos : [],
+    indice:i+1
+  }));
+  for (const a of atletas) {
+    if (!a.nome || !a.email || !a.telefone || !a.dataNascimento || !a.estado || !a.cidade || !a.cpf || !a.sexo)
+      return resposta({sucesso:false,mensagem:"Preencha todos os dados obrigatórios do atleta " + a.indice + "."},400);
+    if (!/^\d{11}$/.test(a.cpf) || !validarCpfWorker(a.cpf))
+      return resposta({sucesso:false,mensagem:"CPF inválido para o atleta " + a.indice + "."},400);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.email))
+      return resposta({sucesso:false,mensagem:"E-mail inválido para o atleta " + a.indice + "."},400);
+    if (!["MASCULINO","FEMININO"].includes(a.sexo))
+      return resposta({sucesso:false,mensagem:"Selecione o sexo do atleta " + a.indice + "."},400);
+  }
+  if (atletas[0].cpf === atletas[1].cpf) return resposta({sucesso:false,mensagem:"Os atletas da dupla precisam informar CPFs diferentes."},400);
+  const composicao = String(categoria.composition || "LIVRE").trim().toUpperCase();
+  if ((composicao==="MASCULINA" && atletas.some(a=>a.sexo!=="MASCULINO")) ||
+      (composicao==="FEMININA" && atletas.some(a=>a.sexo!=="FEMININO")) ||
+      (composicao==="MISTA" && atletas[0].sexo===atletas[1].sexo))
+    return resposta({sucesso:false,mensagem:"O sexo informado não corresponde à composição da categoria."},400);
+
+  const categoriaLocal = Number(categoria.is_local)===1;
+  const obrigatorios = documentosCategoria(categoria.required_documents);
+  if (categoriaLocal && !obrigatorios.includes("COMPROVANTE_RESIDENCIA")) obrigatorios.push("COMPROVANTE_RESIDENCIA");
+  const permitidos = new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
+  for (const a of atletas) {
+    const porTipo = new Map(a.documentos.map(d=>[String(d.tipo || "").trim().toUpperCase(),d]));
+    for (const tipo of obrigatorios) {
+      const doc = porTipo.get(tipo);
+      if (!doc || !String(doc.arquivoBase64 || "").trim())
+        return resposta({sucesso:false,mensagem:"Anexe o documento obrigatório " + tipo + " do atleta " + a.indice + "."},400);
+    }
+    for (const doc of a.documentos) {
+      const tipo=String(doc.tipo || "").trim().toUpperCase();
+      const mime=String(doc.mimeType || "application/octet-stream").toLowerCase();
+      if (!obrigatorios.includes(tipo)) return resposta({sucesso:false,mensagem:"Documento não solicitado enviado para o atleta " + a.indice + "."},400);
+      if (!permitidos.has(mime) || String(doc.arquivoBase64 || "").length>7*1024*1024)
+        return resposta({sucesso:false,mensagem:"Os documentos devem ser PDF, JPG, PNG ou WEBP, com até 5 MB cada."},400);
+    }
+    const duplicado=await env.DB.prepare("SELECT id FROM registrations WHERE event_id=? AND (cpf_normalized=? OR REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),' ','')=?) LIMIT 1").bind(evento,a.cpf,a.cpf).first();
+    if (duplicado) return resposta({sucesso:false,mensagem:"O CPF do atleta " + a.indice + " já possui inscrição neste evento."},409);
+  }
+
+  let valorCentavos=0, loteAplicado=null;
+  if (!cortesia) {
+    const partes=new Intl.DateTimeFormat("en-US",{timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+    const hoje=partes.find(p=>p.type==="year").value+"-"+partes.find(p=>p.type==="month").value+"-"+partes.find(p=>p.type==="day").value;
+    const lote=await env.DB.prepare("SELECT id,name,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents FROM batches WHERE event_id=? AND active=1 AND date(start_date)<=date(?) AND date(end_date)>=date(?) ORDER BY date(start_date) DESC,created_at DESC LIMIT 1").bind(evento,hoje,hoje).first();
+    if (!lote) return resposta({sucesso:false,mensagem:"Não existe lote ativo para este evento na data de hoje."},400);
+    valorCentavos=Number(lote.double_amount_cents ?? lote.general_amount_cents ?? lote.amount_cents ?? 0);
+    if (!Number.isFinite(valorCentavos) || valorCentavos<=0) return resposta({sucesso:false,mensagem:"O lote vigente não possui valor válido para esta categoria dupla."},400);
+    loteAplicado={id:lote.id,nome:lote.name,tipoValor:"dupla"};
+  }
+
+  const placaAlocada=await env.DB.prepare("UPDATE events SET last_plate_number=last_plate_number+1 WHERE id=? RETURNING last_plate_number").bind(evento).first();
+  if (!placaAlocada) return resposta({sucesso:false,mensagem:"Não foi possível reservar os números das placas."},500);
+  const maximo=await env.DB.prepare("SELECT MAX(CAST(registration_number AS INTEGER)) AS maior FROM registrations").first();
+  const numeroBase=Number(maximo && maximo.maior || 0)+1;
+  const placaBase=Number(placaAlocada.last_plate_number);
+  const pairId="PAIR-"+crypto.randomUUID().toUpperCase();
+  const pagamento=cortesia?"PAGO":"PENDENTE", status=cortesia?"CONFIRMADO":"PENDENTE";
+  const observacao=cortesia?(observacaoOriginal?"Cortesia | "+observacaoOriginal:"Cortesia"):observacaoOriginal;
+  const ids=atletas.map(()=> "REG-"+crypto.randomUUID().toUpperCase());
+  const criados=[];
+  let checkout=null, erroCheckout="";
+  try {
+    for (let i=0;i<2;i++) {
+      const a=atletas[i], numero=String(numeroBase)+"-"+(i+1), placa=String(placaBase)+"-"+(i+1);
+      await env.DB.prepare("INSERT INTO registrations (id,registration_number,plate_number,event_id,category_id,name,cpf,cpf_normalized,email,phone,birth_date,state,city,category_name,payment_status,registration_status,amount_cents,notes,created_by,pair_id,sex) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(ids[i],numero,placa,evento,categoria.id,a.nome,a.cpf,a.cpf,a.email,a.telefone,a.dataNascimento,a.estado,a.cidade,categoria.name,pagamento,status,i===0?valorCentavos:0,observacao,admin.email,pairId,a.sexo).run();
+      for (const doc of a.documentos) {
+        const salvo=await uploadDocumentoInscricaoDrive(env,{...doc,evento,nomeAtleta:a.nome,cpf:a.cpf},numero);
+        await env.DB.prepare("INSERT INTO registration_documents (id,registration_id,file_name,object_key,content_type) VALUES (?,?,?,?,?)")
+          .bind("RDOC-"+crypto.randomUUID().toUpperCase(),ids[i],String(doc.tipo).toUpperCase()+" - "+String(doc.nome || "documento"),"drive:"+salvo.fileId,String(doc.mimeType || "application/octet-stream")).run();
+      }
+      criados.push({id:ids[i],numeroInscricao:numero,numeroPlaca:placa,nome:a.nome,cpf:a.cpf,email:a.email,sexo:a.sexo});
+    }
+    if (!cortesia) {
+      try {
+        checkout=await criarCheckoutInfinitePayWorker(env,{id:ids[0],numero:String(numeroBase),evento,nome:atletas[0].nome,email:atletas[0].email,telefone:atletas[0].telefone,valor:valorCentavos/100,categoria:categoria.name});
+        await env.DB.prepare("UPDATE registrations SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE pair_id=? AND event_id=?").bind(checkout.order_nsu,checkout.url,pairId,evento).run();
+      } catch(e) { erroCheckout=e && e.message || "Não foi possível gerar o checkout InfinitePay."; console.error("FALHA AO GERAR CHECKOUT DA DUPLA:",erroCheckout); }
+    }
+    return resposta({sucesso:true,dados:{criado:true,dupla:true,pairId,numeroInscricao:String(numeroBase),atletas:criados,categoria:categoria.name,categoriaLocal,lote:loteAplicado,pagamento,statusInscricao:status,valor:valorCentavos/100,evento,checkoutUrl:checkout && checkout.url || "",orderNsu:checkout && checkout.order_nsu || "",avisoCheckout:erroCheckout}});
+  } catch(error) {
+    try { for (const id of ids) { await env.DB.prepare("DELETE FROM registration_documents WHERE registration_id=?").bind(id).run(); await env.DB.prepare("DELETE FROM registrations WHERE id=? AND event_id=?").bind(id,evento).run(); } } catch(_) {}
+    console.error("ERRO AO CADASTRAR DUPLA D1:",error && error.message || String(error));
+    return resposta({sucesso:false,mensagem:error && error.message || "Não foi possível cadastrar a dupla."},500);
+  }
+}
+
 async function cadastrarInscricaoD1(request, env) {
   const body = await request.json();
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({ sucesso:false, mensagem:"Sessão inválida ou expirada. Faça login novamente." },401);
+  if (Array.isArray(body.atletas)) return cadastrarInscricaoDuplaD1(body, env, admin);
   const evento = String(body.evento || "MTB2026").trim().toUpperCase();
   const eventoExiste = await env.DB.prepare("SELECT id FROM events WHERE id=? LIMIT 1").bind(evento).first();
   if (!eventoExiste) return resposta({sucesso:false,mensagem:"Evento não encontrado ou não cadastrado no sistema."},400);
@@ -1602,22 +1716,27 @@ async function criarCheckoutInfinitePayWorker(env, dados) {
 }
 
 async function gerarCheckoutInscricao(request, env) {
-  const body = await request.json();
-  const admin = await validarSessao(body.token, env);
+  const body=await request.json();
+  const admin=await validarSessao(body.token,env);
   if (!admin) return resposta({sucesso:false,mensagem:"Sessão inválida ou expirada."},401);
-  const evento = String(body.evento || "").trim().toUpperCase();
-  const identificador = String(body.id || "").trim();
-  const item = await env.DB.prepare("SELECT id,registration_number,event_id,name,email,phone,amount_cents,payment_status,checkout_url FROM registrations WHERE event_id=? AND (id=? OR registration_number=?) LIMIT 1")
-    .bind(evento,identificador,identificador).first();
+  const evento=String(body.evento || "").trim().toUpperCase();
+  const identificador=String(body.id || "").trim();
+  let item=await env.DB.prepare("SELECT id,registration_number,event_id,name,email,phone,amount_cents,payment_status,checkout_url,order_nsu,pair_id FROM registrations WHERE event_id=? AND (id=? OR registration_number=?) LIMIT 1").bind(evento,identificador,identificador).first();
   if (!item) return resposta({sucesso:false,mensagem:"Inscrição não encontrada."},404);
-  if (String(item.payment_status).toUpperCase() === "PAGO") return resposta({sucesso:false,mensagem:"Esta inscrição já está paga."},400);
-  if (Number(item.amount_cents || 0) <= 0) return resposta({sucesso:false,mensagem:"Inscrições de cortesia ou sem valor não geram checkout."},400);
+  if (item.pair_id) {
+    const principal=await env.DB.prepare("SELECT id,registration_number,event_id,name,email,phone,amount_cents,payment_status,checkout_url,order_nsu,pair_id FROM registrations WHERE pair_id=? AND event_id=? ORDER BY registration_number LIMIT 1").bind(item.pair_id,evento).first();
+    if (principal) item=principal;
+  }
+  if (String(item.payment_status).toUpperCase()==="PAGO") return resposta({sucesso:false,mensagem:"Esta inscrição já está paga."},400);
+  if (Number(item.amount_cents || 0)<=0) return resposta({sucesso:false,mensagem:"Esta dupla não possui valor de checkout válido."},400);
   if (item.checkout_url) return resposta({sucesso:true,dados:{checkoutUrl:item.checkout_url,orderNsu:item.order_nsu,reutilizado:true}});
   try {
-    const checkout = await criarCheckoutInfinitePayWorker(env,{numero:item.registration_number,evento,nome:item.name,email:item.email,telefone:item.phone,valor:Number(item.amount_cents)/100});
-    await env.DB.prepare("UPDATE registrations SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(checkout.order_nsu,checkout.url,item.id).run();
+    const numeroBase=String(item.registration_number).split("-")[0];
+    const checkout=await criarCheckoutInfinitePayWorker(env,{numero:numeroBase,evento,nome:item.name,email:item.email,telefone:item.phone,valor:Number(item.amount_cents)/100});
+    if (item.pair_id) await env.DB.prepare("UPDATE registrations SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE pair_id=? AND event_id=?").bind(checkout.order_nsu,checkout.url,item.pair_id,evento).run();
+    else await env.DB.prepare("UPDATE registrations SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(checkout.order_nsu,checkout.url,item.id).run();
     return resposta({sucesso:true,dados:{checkoutUrl:checkout.url,orderNsu:checkout.order_nsu}});
-  } catch(e) { return resposta({sucesso:false,mensagem:e?.message || "Falha ao gerar checkout."},502); }
+  } catch(e) { return resposta({sucesso:false,mensagem:e && e.message || "Falha ao gerar checkout."},502); }
 }
 
 async function processarWebhookInfinitePayWorker(request, env) {
@@ -1629,8 +1748,8 @@ async function processarWebhookInfinitePayWorker(request, env) {
   if (!item) return resposta({sucesso:false,mensagem:"Pedido não localizado."},404);
   const metodoRaw = String(body.capture_method || "").toLowerCase();
   const metodo = metodoRaw === "credit_card" ? "Cartão de crédito" : metodoRaw === "pix" ? "PIX" : metodoRaw;
-  await env.DB.prepare("UPDATE registrations SET payment_status='PAGO',registration_status='CONFIRMADO',payment_method=?,transaction_nsu=?,payment_proof_key=?,payment_date=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-    .bind(metodo,transactionNsu,String(body.receipt_url || ""),item.id).run();
+  await env.DB.prepare("UPDATE registrations SET payment_status='PAGO',registration_status='CONFIRMADO',payment_method=?,transaction_nsu=?,payment_proof_key=?,payment_date=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE order_nsu=?")
+    .bind(metodo,transactionNsu,String(body.receipt_url || ""),orderNsu).run();
   // O Apps Script permanece apenas como serviço de e-mail nesta etapa.
   // A tabela impede que webhooks repetidos enviem o mesmo e-mail mais de uma vez.
   try {
