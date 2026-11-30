@@ -3040,7 +3040,7 @@ async function consultarInscricaoPublica(request, env) {
 
     const atleta = await env.DB.prepare(`
       SELECT id, registration_number, plate_number, name, category_name,
-             payment_status, registration_status, pair_id
+             payment_status, registration_status, pair_id, checkout_url
       FROM registrations
       WHERE event_id = ? AND cpf_normalized = ?
       LIMIT 1
@@ -3072,6 +3072,7 @@ async function consultarInscricaoPublica(request, env) {
         categoria: atleta.category_name || "",
         pagamento: atleta.payment_status || "",
         statusInscricao: atleta.registration_status || "",
+        checkoutUrl: String(atleta.checkout_url || "").startsWith("https://checkout.infinitepay.io/") ? atleta.checkout_url : "",
         atletas: registros.map(item => ({
           nome: item.name || "",
           numeroInscricao: item.registration_number || "",
