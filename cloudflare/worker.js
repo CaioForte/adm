@@ -1575,6 +1575,22 @@ async function cadastrarInscricaoD1(request, env) {
     }];
   }
 
+  const idadeMaxima = categoria.max_age == null ? null : Number(categoria.max_age);
+  const partesDataHoje = new Intl.DateTimeFormat("en-US", {timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const hojeParts = {ano:Number(partesDataHoje.find(p=>p.type==="year").value),mes:Number(partesDataHoje.find(p=>p.type==="month").value),dia:Number(partesDataHoje.find(p=>p.type==="day").value)};
+  for (const atleta of atletas) {
+    if (idadeMaxima !== null) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(atleta.dataNascimento);
+      if (!match) return resposta({sucesso:false,mensagem:"Informe uma data de nascimento válida para o atleta " + atleta.indice + "."},400);
+      const ano=Number(match[1]), mes=Number(match[2]), dia=Number(match[3]);
+      const nascimento=new Date(ano,mes-1,dia);
+      if (nascimento.getFullYear()!==ano || nascimento.getMonth()!==mes-1 || nascimento.getDate()!==dia || ano>hojeParts.ano || (ano===hojeParts.ano && (mes>hojeParts.mes || (mes===hojeParts.mes && dia>hojeParts.dia)))) return resposta({sucesso:false,mensagem:"A data de nascimento do atleta " + atleta.indice + " é inválida."},400);
+      let idade=hojeParts.ano-ano;
+      if (hojeParts.mes<mes || (hojeParts.mes===mes && hojeParts.dia<dia)) idade--;
+      if (idade>idadeMaxima) return resposta({sucesso:false,mensagem:"O atleta " + atleta.indice + " tem " + idade + " anos e não atende ao limite de idade desta categoria (máximo de " + idadeMaxima + " anos)."},400);
+    }
+  }
+
   for (const atleta of atletas) {
     if (!atleta.nome || !atleta.email ||
         !/^\d{11}$/.test(atleta.cpf) ||
@@ -3029,9 +3045,9 @@ async function verificarCadastroCpfPublico(request, env) {
   try {
     const body = await request.json().catch(() => ({}));
     const evento = String(body.evento || "").trim().toUpperCase();
-    const cpf = String(body.cpf || "").replace(/\\D/g,"");
+    const cpf = String(body.cpf || "").replace(/\D/g,"");
     if (!evento || evento.length > 100) return resposta({sucesso:false,mensagem:"Evento inválido."},400);
-    if (!/^\\d{11}$/.test(cpf) || !validarCpfWorker(cpf)) return resposta({sucesso:false,mensagem:"Informe um CPF válido."},400);
+    if (!/^\d{11}$/.test(cpf) || !validarCpfWorker(cpf)) return resposta({sucesso:false,mensagem:"Informe um CPF válido."},400);
     const registro = await env.DB.prepare(`
       SELECT id FROM registrations
       WHERE event_id=? AND (cpf_normalized=? OR REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),' ','')=?)
