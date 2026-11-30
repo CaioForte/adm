@@ -1462,24 +1462,30 @@ async function uploadDocumentoInscricaoDrive(env, body, numero) {
 
 async function cadastrarInscricaoD1(request, env) {
   const body = await request.json();
-  const admin = await validarSessao(body.token, env);
+  const isPublic = new URL(request.url).pathname === "/public/registrations";
+  const admin = isPublic ? null : await validarSessao(body.token, env);
 
-  if (!admin) {
+  if (!isPublic && !admin) {
     return resposta({
       sucesso: false,
       mensagem: "Sessão inválida ou expirada. Faça login novamente."
     }, 401);
   }
 
+  // O portal público nunca pode conceder cortesia nem enviar observações administrativas.
+  if (isPublic && (body.cortesia === true || String(body.cortesia || "").toLowerCase() === "true")) {
+    return resposta({ sucesso: false, mensagem: "Cortesia disponível somente pelo administrativo." }, 403);
+  }
+
   const evento = String(body.evento || "MTB2026").trim().toUpperCase();
   const eventoExiste = await env.DB.prepare(
-    "SELECT id FROM events WHERE id=? LIMIT 1"
+    "SELECT id, active FROM events WHERE id=? LIMIT 1"
   ).bind(evento).first();
 
-  if (!eventoExiste) {
+  if (!eventoExiste || (isPublic && Number(eventoExiste.active) !== 1)) {
     return resposta({
       sucesso: false,
-      mensagem: "Evento não encontrado ou não cadastrado no sistema."
+      mensagem: "Evento não encontrado, inativo ou com inscrições indisponíveis."
     }, 400);
   }
 
@@ -1843,7 +1849,7 @@ async function cadastrarInscricaoD1(request, env) {
         status,
         valorAtleta,
         observacao,
-        admin.email,
+        admin?.email || "SITE_PUBLICO",
         pairId,
         atleta.sexo || null
       ).run();
@@ -3054,7 +3060,7 @@ export default {
 
         const [result, lote] = await Promise.all([
           env.DB.prepare(`
-            SELECT id, name, max_age, is_local, participation_type, composition
+            SELECT id, name, max_age, is_local, participation_type, composition, required_documents
             FROM categories
             WHERE event_id = ? AND active = 1
             ORDER BY name COLLATE NOCASE
@@ -3088,6 +3094,7 @@ export default {
             composition: c.composition || "LIVRE",
             isLocal,
             maxAge: c.max_age == null ? null : Number(c.max_age),
+            requiredDocuments: documentosCategoria(c.required_documents),
             price: valorCentavos > 0 ? valorCentavos / 100 : null,
             description: isTeam
               ? "Inscrição conjunta para dois atletas • Percurso 50 km"
@@ -3175,6 +3182,10 @@ export default {
       }
 
 
+
+      if (url.pathname === "/public/registrations" && request.method === "POST") {
+        return await cadastrarInscricaoD1(request, env);
+      }
 
       if (url.pathname === "/admin/registrations" && request.method === "POST") {
         const acessoNegado = await validarAcessoEventoRequisicao(request, env);
