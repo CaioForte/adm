@@ -1502,7 +1502,7 @@ async function cadastrarInscricaoD1(request, env) {
   }
 
   const categoria = await env.DB.prepare(`
-    SELECT id,name,required_documents,is_local,participation_type,composition
+    SELECT id,name,max_age,required_documents,is_local,participation_type,composition
     FROM categories
     WHERE event_id=? AND active=1 AND lower(name)=lower(?)
     LIMIT 1
@@ -3025,6 +3025,25 @@ async function gerenciarPatrocinios(request, env) {
    CONSULTA PÚBLICA DE INSCRIÇÃO POR CPF
    Retorna somente dados básicos da inscrição.
    ===================================================== */
+async function verificarCadastroCpfPublico(request, env) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const evento = String(body.evento || "").trim().toUpperCase();
+    const cpf = String(body.cpf || "").replace(/\\D/g,"");
+    if (!evento || evento.length > 100) return resposta({sucesso:false,mensagem:"Evento inválido."},400);
+    if (!/^\\d{11}$/.test(cpf) || !validarCpfWorker(cpf)) return resposta({sucesso:false,mensagem:"Informe um CPF válido."},400);
+    const registro = await env.DB.prepare(`
+      SELECT id FROM registrations
+      WHERE event_id=? AND (cpf_normalized=? OR REPLACE(REPLACE(REPLACE(cpf,'.',''),'-',''),' ','')=?)
+      LIMIT 1
+    `).bind(evento,cpf,cpf).first();
+    return resposta({sucesso:true,dados:{jaCadastrado:Boolean(registro)}});
+  } catch (erro) {
+    console.error("ERRO AO VERIFICAR CPF PÚBLICO:",erro?.message||String(erro));
+    return resposta({sucesso:false,mensagem:"Não foi possível verificar o CPF. Tente novamente."},500);
+  }
+}
+
 async function consultarInscricaoPublica(request, env) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -3256,6 +3275,10 @@ export default {
       }
 
 
+
+      if (url.pathname === "/public/registration-check" && request.method === "POST") {
+        return await verificarCadastroCpfPublico(request, env);
+      }
 
       if (url.pathname === "/public/registration-lookup" && request.method === "POST") {
         return await consultarInscricaoPublica(request, env);
