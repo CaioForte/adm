@@ -1579,7 +1579,7 @@ async function cadastrarInscricaoD1(request, env) {
   const partesDataHoje = new Intl.DateTimeFormat("en-US", {timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const hojeParts = {ano:Number(partesDataHoje.find(p=>p.type==="year").value),mes:Number(partesDataHoje.find(p=>p.type==="month").value),dia:Number(partesDataHoje.find(p=>p.type==="day").value)};
   for (const atleta of atletas) {
-    if (idadeMaxima !== null) {
+    if (isPublic && idadeMaxima !== null) {
       const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(atleta.dataNascimento);
       if (!match) return resposta({sucesso:false,mensagem:"Informe uma data de nascimento válida para o atleta " + atleta.indice + "."},400);
       const ano=Number(match[1]), mes=Number(match[2]), dia=Number(match[3]);
