@@ -2343,7 +2343,7 @@ async function obterDetalheInscricao(request, env) {
     SELECT id, registration_number, name, cpf, email, phone, category_name,
       payment_status, registration_status, amount_cents, created_at, notes,
       order_nsu, payment_method, transaction_nsu, payment_proof_key, payment_date, checkout_url,
-      birth_date, state, city, pcd, team, event_id,
+      birth_date, state, city, pcd, team, event_id, sex, pair_id
     FROM registrations
     WHERE event_id = ? AND (registration_number = ? OR id = ?)
     LIMIT 1
