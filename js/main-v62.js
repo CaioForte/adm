@@ -2892,13 +2892,12 @@ function atualizarModoDuplaCadastro_() {
   const painel = document.getElementById("duplaAthleteFields");
   const campoSexo = document.getElementById("newSexoField");
   if (painel) painel.hidden = !dupla;
-  if (campoSexo) campoSexo.hidden = !dupla;
+  if (campoSexo) campoSexo.hidden = false;
 
   const sexo1 = document.getElementById("newSexo");
   if (sexo1) {
-    sexo1.disabled = !dupla;
-    sexo1.required = dupla;
-    if (!dupla) sexo1.value = "";
+    sexo1.disabled = false;
+    sexo1.required = true;
   }
 
   const obrigatoriosPrimeiro = ["newTelefone", "newDataNascimento", "newEstado", "newCidade"];
@@ -5143,6 +5142,7 @@ registrationForm?.addEventListener("submit", async e => {
     nome: document.getElementById("newNome").value.trim(),
     cpf: document.getElementById("newCpf").value.trim(),
     email: document.getElementById("newEmail").value.trim(),
+    sexo: document.getElementById("newSexo")?.value || "",
     telefone: document.getElementById("newTelefone").value.trim(),
     dataNascimento: document.getElementById("newDataNascimento")?.value || "",
     cidade: document.getElementById("newCidade")?.value.trim() || "",
@@ -5161,7 +5161,7 @@ registrationForm?.addEventListener("submit", async e => {
     registrationError.hidden = false;
   };
 
-  if (!payload.nome || !payload.cpf || !payload.email || !payload.categoria) {
+  if (!payload.nome || !payload.cpf || !payload.email || !payload.sexo || !payload.categoria) {
     mostrarErro("Preencha os campos obrigatórios.");
     return;
   }
