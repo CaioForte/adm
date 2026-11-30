@@ -3197,8 +3197,18 @@ function preencherSelectCategorias_(id, selecionada = "") {
   if (!select) return;
   const atual = selecionada || select.value;
   const disponiveis = categoriasConfig.filter(c => c.ativo);
+  const lote = id === "newCategoria" ? obterLoteVigente_() : null;
   select.innerHTML = '<option value="">Selecione a categoria</option>' +
-    disponiveis.map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
+    disponiveis.map(c => {
+      let rotulo = c.nome;
+      if (lote) {
+        const valor = c.tipoParticipacao === "DUPLA"
+          ? lote.valorDupla
+          : (c.local ? lote.valorLocal : lote.valorGeral);
+        rotulo += ` — R$ ${Number(valor || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      }
+      return `<option value="${esc(c.nome)}">${esc(rotulo)}</option>`;
+    }).join("");
   if (disponiveis.some(c => c.nome === atual)) select.value = atual;
 }
 
