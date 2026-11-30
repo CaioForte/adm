@@ -3220,20 +3220,29 @@ let loteEditandoId = null;
 
 function normalizarCategorias_(valor) {
   const arr = Array.isArray(valor) ? valor : [];
-  return arr.map(x => ({
-    id: String(x.id || "").trim(),
-    nome: String(x.nome || "").trim(),
-    idadeMaxima: x.idadeMaxima === null || x.idadeMaxima === undefined || x.idadeMaxima === ""
-      ? null
-      : Number(x.idadeMaxima),
-    ativo: x.ativo === true || String(x.ativo || "").toUpperCase() === "SIM",
-    local: x.local === true || Number(x.local) === 1,
-    tipoParticipacao: String(x.tipoParticipacao || "INDIVIDUAL").toUpperCase(),
-    composicao: String(x.composicao || "LIVRE").toUpperCase(),
-    documentosObrigatorios: Array.isArray(x.documentosObrigatorios)
-      ? x.documentosObrigatorios.map(v => String(v || "").trim()).filter(Boolean)
-      : String(x.documentosObrigatorios || "").split("|").map(v => v.trim()).filter(Boolean)
-  })).filter(x => x.nome);
+  return arr.map(x => {
+    // Aceita os nomes de campos usados tanto pela API administrativa
+    // quanto pelo endpoint público de categorias.
+    const tipoInformado = x.tipoParticipacao ?? x.participationType;
+    const tipoParticipacao = tipoInformado !== undefined && tipoInformado !== null && String(tipoInformado).trim()
+      ? String(tipoInformado).trim().toUpperCase()
+      : (x.isTeam === true || String(x.isTeam || "").toLowerCase() === "true" ? "DUPLA" : "INDIVIDUAL");
+
+    return {
+      id: String(x.id || "").trim(),
+      nome: String(x.nome || x.name || "").trim(),
+      idadeMaxima: x.idadeMaxima === null || x.idadeMaxima === undefined || x.idadeMaxima === ""
+        ? null
+        : Number(x.idadeMaxima),
+      ativo: x.ativo === true || String(x.ativo || "").toUpperCase() === "SIM",
+      local: x.local === true || Number(x.local) === 1,
+      tipoParticipacao,
+      composicao: String(x.composicao || x.composition || "LIVRE").toUpperCase(),
+      documentosObrigatorios: Array.isArray(x.documentosObrigatorios)
+        ? x.documentosObrigatorios.map(v => String(v || "").trim()).filter(Boolean)
+        : String(x.documentosObrigatorios || "").split("|").map(v => v.trim()).filter(Boolean)
+    };
+  }).filter(x => x.nome);
 }
 
 function rotuloDocumentoCategoria_(codigo) {
