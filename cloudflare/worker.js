@@ -1928,6 +1928,7 @@ async function cadastrarInscricaoD1(request, env) {
       try {
         checkout = await criarCheckoutInfinitePayWorker(env, {
           id: registros[0].id,
+          ref: registros[0].id,
           numero: numeroBase,
           evento,
           nome: atletas[0].nome,
