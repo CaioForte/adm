@@ -2026,7 +2026,7 @@ async function criarCheckoutInfinitePayWorker(env, dados) {
   const nomeEvento = isTrail ? "Itaitinga Trail Run" : "Itaitinga MTB Race";
   const redirectBase = isTrail
     ? (env.TRAIL_PAYMENT_URL || "https://itaitingatrailrun.pages.dev/pagamento.html")
-    : (env.MTB_PAYMENT_URL || "https://itaitingamtbrace.pages.dev/pagamento.html");
+    : (env.MTB_PAYMENT_URL || "https://itaitinga-mtb-inscricoes.pages.dev/pagamento.html");
   // A InfinitePay utiliza o objeto customer para pré-preencher os dados
   // do pagador na tela de checkout. Telefone é opcional: só enviamos quando
   // for possível normalizá-lo com segurança para o padrão internacional.
