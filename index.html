@@ -1168,6 +1168,13 @@
       <option value="Sport Feminino">Sport Feminino</option>
     </select>
   </div>
+  <div id="registrationsCounter" role="status" aria-live="polite" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 14px;padding:14px 18px;background:#111;border:1px solid #292929;border-radius:12px;">
+    <div>
+      <small style="display:block;color:#999;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px;">INSCRIÇÕES NO FILTRO ATUAL</small>
+      <strong id="registrationsCounterValue" style="color:#a8ff00;font-size:26px;line-height:1.2;">0</strong>
+    </div>
+    <span id="registrationsCounterDescription" style="color:#aaa;font-size:13px;">Carregando inscrições...</span>
+  </div>
   <article class="panel table">
     <table><thead><tr><th>Nº inscrição</th><th>Placa</th><th>Atleta</th><th>CPF</th><th>Categoria</th><th>Valor</th><th>Pagamento</th><th>Inscrição</th><th>Data inscrição</th><th></th></tr></thead>
     <tbody id="rows"></tbody></table>
@@ -2640,6 +2647,6 @@
 </div>
 </div></section>
 </main>
-<script src="js/main-v62.js?v=20261127-checklist-query-link"></script>
+<script src="js/main-v62.js?v=20261201-contador-filtros"></script>
 </body>
 </html>
