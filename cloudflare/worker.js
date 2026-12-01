@@ -2055,7 +2055,7 @@ async function criarCheckoutInfinitePayWorker(env, dados) {
     items: [{ quantity: 1, price: Math.round(Number(dados.valor) * 100), description: `Inscrição ${nomeEvento} - ${dados.evento}` }],
     ...(Object.keys(customer).length ? { customer } : {}),
     webhook_url: `${new URL(env.WORKER_PUBLIC_URL || "https://itaitinga-mtb-api.caio-ti.workers.dev").origin}/webhooks/infinitepay`,
-    redirect_url: `${redirectBase}?inscricao=${encodeURIComponent(dados.numero)}`
+    redirect_url: `${redirectBase}?inscricao=${encodeURIComponent(dados.numero)}&ref=${encodeURIComponent(dados.ref || "")}`
   };
   const resp = await fetch("https://api.checkout.infinitepay.io/links", {
     method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
@@ -2163,6 +2163,7 @@ async function gerarCheckoutInscricao(request, env) {
   try {
     const checkout = await criarCheckoutInfinitePayWorker(env, {
       numero: String(principal.registration_number).split("-")[0],
+      ref: principal.id,
       evento,
       nome: principal.name,
       email: principal.email,
@@ -3060,6 +3061,47 @@ async function verificarCadastroCpfPublico(request, env) {
   }
 }
 
+async function consultarStatusPorReferenciaPublica(request, env) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const evento = String(body.evento || "").trim().toUpperCase();
+    const ref = String(body.ref || "").trim();
+    if (!evento || evento.length > 100 || !/^REG-[0-9A-F-]{36}$/i.test(ref)) {
+      return resposta({ sucesso: false, mensagem: "Referência de inscrição inválida." }, 400);
+    }
+    const atleta = await env.DB.prepare(`
+      SELECT id, registration_number, plate_number, name, category_name,
+             payment_status, registration_status, pair_id
+      FROM registrations WHERE event_id = ? AND id = ? LIMIT 1
+    `).bind(evento, ref).first();
+    if (!atleta) return resposta({ sucesso: false, mensagem: "Não localizamos esta inscrição." }, 404);
+    let registros = [atleta];
+    if (atleta.pair_id) {
+      const dupla = await env.DB.prepare(`
+        SELECT id, registration_number, plate_number, name, category_name,
+               payment_status, registration_status, pair_id
+        FROM registrations WHERE event_id = ? AND pair_id = ? ORDER BY registration_number
+      `).bind(evento, atleta.pair_id).all();
+      if (dupla.results?.length) registros = dupla.results;
+    }
+    return resposta({ sucesso: true, dados: {
+      dupla: Boolean(atleta.pair_id),
+      categoria: atleta.category_name || "",
+      pagamento: atleta.payment_status || "",
+      statusInscricao: atleta.registration_status || "",
+      atletas: registros.map(item => ({
+        nome: item.name || "",
+        numeroInscricao: item.registration_number || "",
+        numeroPlaca: item.plate_number == null ? "" : String(item.plate_number),
+        pagamento: item.payment_status || "",
+        statusInscricao: item.registration_status || ""
+      }))
+    }});
+  } catch (erro) {
+    console.error("ERRO NA CONSULTA DE STATUS POR REFERÊNCIA:", erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "Não foi possível consultar o pagamento. Tente novamente." }, 500);
+  }
+}
 async function consultarInscricaoPublica(request, env) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -3298,6 +3340,10 @@ export default {
 
       if (url.pathname === "/public/registration-lookup" && request.method === "POST") {
         return await consultarInscricaoPublica(request, env);
+      }
+
+      if (url.pathname === "/public/registration-status" && request.method === "POST") {
+        return await consultarStatusPorReferenciaPublica(request, env);
       }
 
       if (url.pathname === "/public/registrations" && request.method === "POST") {
