@@ -362,22 +362,26 @@ async function fazerLogin(request, env) {
 
 async function acessoEventoPermitido(admin, evento, env) {
   if (!admin || !evento) return false;
+  const eventoId = String(evento).trim().toUpperCase();
+  const eventoAtivo = await env.DB.prepare("SELECT id FROM events WHERE id = ? AND active = 1 LIMIT 1").bind(eventoId).first();
+  if (!eventoAtivo) return false;
   if (Number(admin.is_superadmin || 0) === 1) return true;
   const permitido = await env.DB.prepare(`
     SELECT e.id FROM admin_event_access a
     INNER JOIN events e ON e.id = a.event_id
     WHERE a.admin_id = ? AND a.event_id = ? AND e.active = 1
     LIMIT 1
-  `).bind(admin.id, String(evento).trim().toUpperCase()).first();
+  `).bind(admin.id, eventoId).first();
   return Boolean(permitido);
 }
 
 async function validarAcessoEventoRequisicao(request, env) {
-  const body = await request.clone().json().catch(() => ({}));
-  if (!body.evento) return null;
+  const body = await request.clone().json().catch(() => ({})) || {};
+  const evento = String(body.evento || "").trim().toUpperCase();
+  if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Selecione um evento para continuar." }, 400);
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({ sucesso: false, mensagem: "Sessão inválida ou expirada." }, 401);
-  if (!(await acessoEventoPermitido(admin, body.evento, env))) {
+  if (!(await acessoEventoPermitido(admin, evento, env))) {
     return resposta({ sucesso: false, mensagem: "Você não possui acesso a este evento ou ele está inativo." }, 403);
   }
   return null;
@@ -937,7 +941,7 @@ async function obterDashboard(request, env) {
 
 
 
-  const evento = String(body.evento || "MTB2026")
+  const evento = String(body.evento || "")
 
     .trim()
 
@@ -1222,7 +1226,7 @@ async function obterInscricoes(request, env) {
 
     const evento = String(
 
-      body.evento || "MTB2026"
+      body.evento || ""
 
     ).trim().toUpperCase();
 
@@ -1477,7 +1481,7 @@ async function cadastrarInscricaoD1(request, env) {
     return resposta({ sucesso: false, mensagem: "Cortesia disponível somente pelo administrativo." }, 403);
   }
 
-  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
+  const evento = String(body.evento || "").trim().toUpperCase();
   const eventoExiste = await env.DB.prepare(
     "SELECT id, active FROM events WHERE id=? LIMIT 1"
   ).bind(evento).first();
@@ -2187,11 +2191,12 @@ async function gerarCheckoutInscricao(request, env) {
       await env.DB.prepare(`
         UPDATE registrations
         SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP
-        WHERE id=?
+        WHERE id=? AND event_id=?
       `).bind(
         checkout.order_nsu,
         checkout.url,
-        principal.id
+        principal.id,
+        evento
       ).run();
     }
 
@@ -2214,57 +2219,59 @@ async function gerarCheckoutInscricao(request, env) {
 
 
 async function processarWebhookInfinitePayWorker(request, env) {
-  const body = await request.json();
-
+  const body = await request.json().catch(() => ({}));
   const orderNsu = String(body.order_nsu || "").trim();
   const transactionNsu = String(body.transaction_nsu || "").trim();
+  const invoiceSlug = String(body.invoice_slug || "").trim();
 
-  if (!orderNsu || !transactionNsu || !body.invoice_slug) {
-    return resposta({
-      sucesso: false,
-      mensagem: "Webhook incompleto."
-    }, 400);
-  }
-
+  if (!orderNsu || !transactionNsu || !invoiceSlug) return resposta({ sucesso: false, mensagem: "Webhook incompleto." }, 400);
   const item = await env.DB.prepare(`
-    SELECT *
-    FROM registrations
-    WHERE order_nsu=?
-    ORDER BY amount_cents DESC
-    LIMIT 1
+    SELECT * FROM registrations WHERE order_nsu=? ORDER BY amount_cents DESC LIMIT 1
   `).bind(orderNsu).first();
+  if (!item) return resposta({ sucesso: false, mensagem: "Pedido não localizado." }, 404);
 
-  if (!item) {
-    return resposta({
-      sucesso: false,
-      mensagem: "Pedido não localizado."
-    }, 404);
+  // O webhook não possui assinatura: confirme a transação diretamente na InfinitePay.
+  const handle = env.INFINITEPAY_HANDLE || "caioforte";
+  let verificacao;
+  try {
+    const confirmacao = await fetch("https://api.checkout.infinitepay.io/payment_check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handle, order_nsu: orderNsu, transaction_nsu: transactionNsu, slug: invoiceSlug })
+    });
+    const rawConfirmacao = await confirmacao.text();
+    try { verificacao = JSON.parse(rawConfirmacao); }
+    catch (_) {
+      console.error("Resposta inválida do payment_check:", rawConfirmacao.slice(0, 300));
+      return resposta({ sucesso: false, mensagem: "Não foi possível validar o pagamento na InfinitePay." }, 502);
+    }
+    if (!confirmacao.ok) {
+      console.error("Falha no payment_check:", confirmacao.status, rawConfirmacao.slice(0, 300));
+      return resposta({ sucesso: false, mensagem: "A InfinitePay não confirmou a consulta do pagamento." }, 502);
+    }
+  } catch (erro) {
+    console.error("Erro ao consultar payment_check:", erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "Falha ao consultar a confirmação do pagamento." }, 502);
   }
 
-  const metodoRaw = String(body.capture_method || "").toLowerCase();
-  const metodo = metodoRaw === "credit_card"
-    ? "Cartão de crédito"
-    : metodoRaw === "pix"
-      ? "PIX"
-      : metodoRaw;
+  if (verificacao.success !== true || verificacao.paid !== true) return resposta({ sucesso: false, mensagem: "Pagamento ainda não confirmado pela InfinitePay." }, 400);
+  if (Number(verificacao.amount) !== Number(item.amount_cents)) {
+    console.error("Valor divergente no payment_check:", { orderNsu, esperado: Number(item.amount_cents), confirmado: Number(verificacao.amount) });
+    return resposta({ sucesso: false, mensagem: "O valor confirmado não corresponde ao valor da inscrição." }, 400);
+  }
+  if (String(item.payment_status || "").toUpperCase() === "PAGO" && String(item.transaction_nsu || "") !== transactionNsu) {
+    return resposta({ sucesso: false, mensagem: "Este pedido já foi confirmado com outra transação." }, 409);
+  }
 
+  const metodoRaw = String(verificacao.capture_method || body.capture_method || "").toLowerCase();
+  const metodo = metodoRaw === "credit_card" ? "Cartão de crédito" : metodoRaw === "pix" ? "PIX" : metodoRaw;
   await env.DB.prepare(`
     UPDATE registrations
-    SET
-      payment_status='PAGO',
-      registration_status='CONFIRMADO',
-      payment_method=?,
-      transaction_nsu=?,
-      payment_proof_key=?,
-      payment_date=CURRENT_TIMESTAMP,
-      updated_at=CURRENT_TIMESTAMP
-    WHERE order_nsu=?
-  `).bind(
-    metodo,
-    transactionNsu,
-    String(body.receipt_url || ""),
-    orderNsu
-  ).run();
+    SET payment_status='PAGO', registration_status='CONFIRMADO',
+        payment_method=?, transaction_nsu=?, payment_proof_key=?,
+        payment_date=COALESCE(payment_date, CURRENT_TIMESTAMP), updated_at=CURRENT_TIMESTAMP
+    WHERE event_id=? AND order_nsu=?
+  `).bind(metodo, transactionNsu, String(body.receipt_url || ""), item.event_id, orderNsu).run();
 
   // Mantém a proteção contra notificações duplicadas.
   try {
@@ -2352,7 +2359,7 @@ async function obterDetalheInscricao(request, env) {
   const body = await request.json();
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({ sucesso: false, mensagem: "Sessão inválida ou expirada." }, 401);
-  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
+  const evento = String(body.evento || "").trim().toUpperCase();
   const identificador = String(body.id || "").trim();
   if (!identificador || !evento || evento.length > 100) {
     return resposta({ sucesso: false, mensagem: "Informe uma inscrição válida." }, 400);
@@ -2425,8 +2432,8 @@ async function criarDespesaD1(request, env, body) {
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({ sucesso: false, mensagem: "Sessão inválida ou expirada." }, 401);
 
-  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
-  if (!["MTB2026", "TRAIL2026"].includes(evento)) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  if (!evento || evento.length > 100) {
     return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
   }
 
@@ -2490,7 +2497,7 @@ async function editarDespesaD1(env, body) {
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({ sucesso: false, mensagem: "Sessão inválida ou expirada." }, 401);
 
-  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
+  const evento = String(body.evento || "").trim().toUpperCase();
   const numero = Number(body.numero);
   const nome = String(body.nome || "").trim();
   const fornecedorEmpresa = String(body.fornecedorEmpresa || "").trim();
@@ -2499,7 +2506,7 @@ async function editarDespesaD1(env, body) {
   const observacao = String(body.observacao || "").trim();
   const valor = Number(body.valor);
 
-  if (!["MTB2026", "TRAIL2026"].includes(evento)) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
+  if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
   if (!Number.isInteger(numero) || numero <= 0) return resposta({ sucesso: false, mensagem: "Número da despesa inválido." }, 400);
   if (!nome) return resposta({ sucesso: false, mensagem: "Informe o nome da despesa." }, 400);
   if (!Number.isFinite(valor) || valor <= 0 || valor > 999999999) return resposta({ sucesso: false, mensagem: "Informe um valor válido para a despesa." }, 400);
@@ -2529,9 +2536,9 @@ async function excluirDespesaD1(env, body) {
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({ sucesso: false, mensagem: "Sessão inválida ou expirada." }, 401);
 
-  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
+  const evento = String(body.evento || "").trim().toUpperCase();
   const numero = Number(body.numero);
-  if (!["MTB2026", "TRAIL2026"].includes(evento)) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
+  if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
   if (!Number.isInteger(numero) || numero <= 0) return resposta({ sucesso: false, mensagem: "Número da despesa inválido." }, 400);
 
   try {
@@ -2550,7 +2557,7 @@ async function listarDespesasD1(request, env, body = null) {
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({ sucesso: false, mensagem: "Sessão inválida ou expirada." }, 401);
 
-  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
+  const evento = String(body.evento || "").trim().toUpperCase();
   if (!evento || evento.length > 100) {
     return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
   }
@@ -2637,7 +2644,7 @@ async function gerenciarCatalogo(request, env) {
   if (!admin) return resposta({ sucesso: false, mensagem: "Sessão inválida ou expirada." }, 401);
 
   const acao = String(body.action || "").trim();
-  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
+  const evento = String(body.evento || "").trim().toUpperCase();
   if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
 
   const eventoExiste = await env.DB.prepare("SELECT id FROM events WHERE id = ? LIMIT 1").bind(evento).first();
@@ -2799,8 +2806,11 @@ async function obterArquivoAnexoDespesa(request, env) {
 
   const fileId = String(body.fileId || "").trim();
   const evento = String(body.evento || "").trim().toUpperCase();
-  if (!fileId || !["MTB2026", "TRAIL2026"].includes(evento)) {
+  if (!fileId || !evento || evento.length > 100) {
     return resposta({ sucesso:false, mensagem:"Comprovante inválido." },400);
+  }
+  if (!(await acessoEventoPermitido(admin, evento, env))) {
+    return resposta({ sucesso:false, mensagem:"Você não possui acesso a este evento ou ele está inativo." },403);
   }
 
   // Autoriza somente arquivos realmente vinculados a uma parcela de despesa do evento.
@@ -2862,7 +2872,8 @@ async function registrarPagamentoDespesa(env, body) {
   const data=String(body.dataPagamento||"").trim();
   const forma=String(body.formaPagamento||"").trim();
   const observacao=String(body.observacaoPagamento||"").trim();
-  if (!["MTB2026","TRAIL2026"].includes(evento) || !Number.isInteger(numero) || numero<1) return resposta({sucesso:false,mensagem:"Despesa inválida."},400);
+  if (!evento || evento.length > 100 || !Number.isInteger(numero) || numero<1) return resposta({sucesso:false,mensagem:"Despesa inválida."},400);
+  if (!(await acessoEventoPermitido(admin, evento, env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento ou ele está inativo."},403);
   if (!Number.isFinite(valor)||valor<=0||valor>999999999) return resposta({sucesso:false,mensagem:"Informe um valor válido para a parcela."},400);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !forma) return resposta({sucesso:false,mensagem:"Informe a data e a forma de pagamento."},400);
   try {
@@ -3192,8 +3203,10 @@ export default {
     try {
 
       if (url.pathname === "/public/categories" && request.method === "GET") {
-        const evento = String(url.searchParams.get("evento") || "MTB2026").trim().toUpperCase();
+        const evento = String(url.searchParams.get("evento") || "").trim().toUpperCase();
         if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
+        const eventoAtivo = await env.DB.prepare("SELECT id FROM events WHERE id = ? AND active = 1 LIMIT 1").bind(evento).first();
+        if (!eventoAtivo) return resposta({ sucesso: false, mensagem: "Evento não encontrado ou inativo." }, 404);
 
         const partesHoje = new Intl.DateTimeFormat("en-US", {
           timeZone: "America/Fortaleza",
