@@ -1396,6 +1396,18 @@ function render() {
       );
     });
 
+  const counterValue = document.getElementById("registrationsCounterValue");
+  const counterDescription = document.getElementById("registrationsCounterDescription");
+  if (counterValue) {
+    counterValue.textContent = rows.length.toLocaleString("pt-BR");
+  }
+  if (counterDescription) {
+    const total = inscricoes.length;
+    const filtradas = rows.length !== total;
+    counterDescription.textContent = filtradas
+      ? `de ${total.toLocaleString("pt-BR")} inscrição(ões) no evento`
+      : "inscrição(ões) cadastrada(s) neste evento";
+  }
 
   body.innerHTML =
     rows.map(x => `
