@@ -8805,7 +8805,7 @@ function renderEventosAdmin_() {
     <tr>
       <td><strong>${escUser(ev.name)}</strong>${ev.maps_url ? `<div class="event-map-link"><a href="${escUser(ev.maps_url)}" target="_blank" rel="noopener noreferrer">Abrir localização</a></div>` : ""}</td>
       <td><code>${escUser(ev.id)}</code></td><td>${escUser(ev.type)}</td>
-      <td>${escUser(formatarInicioEvento_(ev.start_date))}</td>
+      <td>${escUser(formatarInicioEvento_(ev.start_date))}<div class="event-hint">Encerra: ${escUser(formatarInicioEvento_(ev.registration_end_date))}</div></td>
       <td><span class="user-status ${Number(ev.active) === 1 ? "active" : "inactive"}">${Number(ev.active) === 1 ? "ATIVO" : "INATIVO"}</span></td>
       <td class="user-row-actions"><button type="button" class="table-action" data-edit-event="${escUser(ev.id)}">EDITAR</button> <button type="button" class="table-action" data-toggle-event="${escUser(ev.id)}" data-active="${Number(ev.active) === 1 ? 1 : 0}">${Number(ev.active) === 1 ? "DESATIVAR" : "ATIVAR"}</button></td>
     </tr>`).join("");
@@ -8825,6 +8825,7 @@ function abrirModalEvento_(id = null) {
   code.value = eventoEmEdicao_?.id || "";
   document.getElementById("eventType").value = eventoEmEdicao_?.type || "";
   document.getElementById("eventStartDate").value = eventoEmEdicao_?.start_date ? String(eventoEmEdicao_.start_date).replace(" ", "T").slice(0,16) : "";
+  document.getElementById("eventEndDate").value = eventoEmEdicao_?.registration_end_date ? String(eventoEmEdicao_.registration_end_date).replace(" ", "T").slice(0,16) : "";
   document.getElementById("eventDate").value = eventoEmEdicao_?.event_date ? String(eventoEmEdicao_.event_date).slice(0,10) : "";
   const plateStart = document.getElementById("eventPlateStart");
   plateStart.value = eventoEmEdicao_?.plate_start_number ?? 1;
@@ -8864,6 +8865,7 @@ eventForm_?.addEventListener("submit", async e => {
     nome: document.getElementById("eventName").value.trim(),
     tipo: document.getElementById("eventType").value,
     inicioInscricoes: document.getElementById("eventStartDate").value,
+    fimInscricoes: document.getElementById("eventEndDate").value,
     dataEvento: document.getElementById("eventDate").value,
     mapsUrl: document.getElementById("eventMapsUrl").value.trim(),
     numeroInicialPlaca: Number(document.getElementById("eventPlateStart").value)
