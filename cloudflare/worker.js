@@ -2676,6 +2676,21 @@ async function gerenciarCatalogo(request, env) {
       if(acao==="criarPercurso"){
         const novoId=`ROT-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
         await env.DB.prepare("INSERT INTO routes (id,event_id,name,distance_km,elevation_m,description,map_url,image_url,active,sort_order) VALUES (?,?,?,?,?,?,?,?,1,?)").bind(novoId,evento,nome,distancia,altimetria,descricao,mapaUrl,imagemUrl,ordem).run();
+        // Inicializa o novo percurso com os valores padrão atuais de cada lote.
+        // O organizador pode personalizar a tabela por percurso ao editar o lote.
+        const lotesExistentes = await env.DB.prepare("SELECT id,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents FROM batches WHERE event_id=?").bind(evento).all();
+        for (const lote of (lotesExistentes.results || [])) {
+          await env.DB.prepare(`
+            INSERT OR IGNORE INTO batch_route_prices
+              (batch_id,route_id,event_id,general_amount_cents,local_amount_cents,double_amount_cents)
+            VALUES (?,?,?,?,?,?)
+          `).bind(
+            lote.id,novoId,evento,
+            Number(lote.general_amount_cents ?? lote.amount_cents ?? 0),
+            Number(lote.local_amount_cents ?? lote.general_amount_cents ?? lote.amount_cents ?? 0),
+            Number(lote.double_amount_cents ?? lote.general_amount_cents ?? lote.amount_cents ?? 0)
+          ).run();
+        }
         return resposta({sucesso:true,dados:{criado:true,id:novoId,evento}});
       }
       if(!id) return resposta({sucesso:false,mensagem:"Percurso não informado."},400);
