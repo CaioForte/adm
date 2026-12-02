@@ -2974,9 +2974,7 @@ function atualizarValorCadastroAdmin_() {
     campo.readOnly = true;
     return;
   }
-  const valor = categoria?.tipoParticipacao === "DUPLA"
-    ? lote.valorDupla
-    : (categoria?.local ? lote.valorLocal : lote.valorGeral);
+  const valor = obterPrecoCategoriaNoLote_(lote, categoria);
   campo.value = Number(valor || 0).toFixed(2);
   campo.placeholder = "";
   campo.readOnly = true;
@@ -3113,6 +3111,7 @@ document
 
 let categoriasConfig = [];
 let lotesConfig = [];
+let percursosConfig = [];
 
 let loteEditandoId = null;
 
@@ -3137,6 +3136,7 @@ function normalizarCategorias_(valor) {
       local: x.local === true || Number(x.local) === 1,
       tipoParticipacao,
       composicao: String(x.composicao || x.composition || "LIVRE").toUpperCase(),
+      percursoId: String(x.percursoId || x.route_id || "").trim(),
       documentosObrigatorios: Array.isArray(x.documentosObrigatorios)
         ? x.documentosObrigatorios.map(v => String(v || "").trim()).filter(Boolean)
         : String(x.documentosObrigatorios || "").split("|").map(v => v.trim()).filter(Boolean)
@@ -3200,8 +3200,53 @@ function normalizarLotes_(valor) {
     valorGeral: Number(x.valorGeral ?? x.valor ?? 0),
     valorLocal: Number(x.valorLocal ?? x.valorGeral ?? x.valor ?? 0),
     valorDupla: Number(x.valorDupla ?? x.valorGeral ?? x.valor ?? 0),
+    precosPercurso: Array.isArray(x.precosPercurso) ? x.precosPercurso.map(p => ({
+      percursoId: String(p.percursoId || "").trim(),
+      percursoNome: String(p.percursoNome || "").trim(),
+      geral: Number(p.geral || 0), local: Number(p.local || 0), dupla: Number(p.dupla || 0)
+    })) : [],
     ativo: x.ativo === true || String(x.ativo || "").toUpperCase() === "SIM"
   })).filter(x => x.nome);
+}
+
+function obterPrecoCategoriaNoLote_(lote, categoria) {
+  if (!lote || !categoria) return 0;
+  const tipo = categoria.tipoParticipacao === "DUPLA" ? "dupla" : (categoria.local ? "local" : "geral");
+  if (categoria.percursoId) {
+    const preco = (lote.precosPercurso || []).find(p => p.percursoId === categoria.percursoId);
+    return Number(preco?.[tipo] || 0);
+  }
+  return Number(tipo === "dupla" ? lote.valorDupla : tipo === "local" ? lote.valorLocal : lote.valorGeral) || 0;
+}
+
+function renderPrecosPercursosLote_(lote = null) {
+  const box = document.getElementById("lotRoutePrices");
+  if (!box) return;
+  const ativos = percursosConfig.filter(p => p.ativo);
+  if (!ativos.length) {
+    box.innerHTML = '<p class="categories-empty">Nenhum percurso ativo cadastrado. Os valores padrão abaixo serão utilizados pelas categorias sem percurso.</p>';
+    return;
+  }
+  box.innerHTML = '<div class="settings-section-head" style="margin-top:18px"><div><b>Preços por percurso</b><small>Informe Geral, Local e Dupla para cada percurso deste lote.</small></div></div>' +
+    '<div class="table-wrap"><table class="table"><thead><tr><th>PERCURSO</th><th>GERAL (R$)</th><th>LOCAL (R$)</th><th>DUPLA (R$)</th></tr></thead><tbody>' +
+    ativos.map(p => {
+      const atual = (lote?.precosPercurso || []).find(x => x.percursoId === p.id);
+      return '<tr><td><b>' + esc(p.nome) + '</b>' +
+        (p.distanciaKm ? '<small style="display:block;color:#888">' + Number(p.distanciaKm).toLocaleString("pt-BR") + ' km</small>' : '') +
+        '</td>' +
+        ['geral','local','dupla'].map(tipo => '<td><input type="number" min="0.01" step="0.01" required data-route-price data-route-id="' + esc(p.id) + '" data-price-type="' + tipo + '" value="' + (atual && Number(atual[tipo]) > 0 ? Number(atual[tipo]).toFixed(2) : '') + '" placeholder="0,00" style="width:110px;max-width:100%"></td>').join('') +
+        '</tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+function coletarPrecosPercursosLote_() {
+  const valores = new Map();
+  document.querySelectorAll("#lotRoutePrices [data-route-price]").forEach(input => {
+    const id = input.dataset.routeId;
+    if (!valores.has(id)) valores.set(id, {percursoId:id});
+    valores.get(id)[input.dataset.priceType] = Number(input.value);
+  });
+  return Array.from(valores.values());
 }
 
 function preencherSelectCategorias_(id, selecionada = "") {
@@ -3214,9 +3259,7 @@ function preencherSelectCategorias_(id, selecionada = "") {
     disponiveis.map(c => {
       let rotulo = c.nome;
       if (lote) {
-        const valor = c.tipoParticipacao === "DUPLA"
-          ? lote.valorDupla
-          : (c.local ? lote.valorLocal : lote.valorGeral);
+        const valor = obterPrecoCategoriaNoLote_(lote, c);
         rotulo += ` — R$ ${Number(valor || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       }
       return `<option value="${esc(c.nome)}">${esc(rotulo)}</option>`;
@@ -3340,20 +3383,18 @@ async function carregarConfiguracoes_() {
   const s = getSession();
   if (!s?.token) return;
   try {
-    const [categorias, lotes] = await Promise.all([
-  apiGet("adminCategorias", {
-    token: s.token,
-    evento: EVENTO_ATUAL
-  }),
-
-  apiGet("lotes", {
-    token: s.token,
-    evento: EVENTO_ATUAL
-  })
-]);
+    const [categorias, lotes, percursos] = await Promise.all([
+      apiGet("adminCategorias", { token: s.token, evento: EVENTO_ATUAL }),
+      apiGet("lotes", { token: s.token, evento: EVENTO_ATUAL }),
+      apiGet("adminPercursos", { token: s.token, evento: EVENTO_ATUAL })
+    ]);
 
     categoriasConfig = normalizarCategorias_(categorias?.categorias);
     lotesConfig = normalizarLotes_(lotes?.lotes);
+    percursosConfig = (percursos?.percursos || []).map(p => ({
+      id:String(p.id || ""), nome:String(p.nome || ""), distanciaKm:Number(p.distanciaKm || 0),
+      ativo:p.ativo === true || Number(p.ativo) === 1
+    }));
 
     preencherSelectCategorias_("newCategoria");
     preencherSelectCategorias_("editCategoria");
@@ -3966,6 +4007,7 @@ formatarDataHoraInput_(
   document.getElementById("lotValorGeral").value = Number(lote.valorGeral ?? lote.valor ?? 0).toFixed(2);
   document.getElementById("lotValorLocal").value = Number(lote.valorLocal ?? lote.valorGeral ?? lote.valor ?? 0).toFixed(2);
   document.getElementById("lotValorDupla").value = Number(lote.valorDupla ?? lote.valorGeral ?? lote.valor ?? 0).toFixed(2);
+  renderPrecosPercursosLote_(lote);
 
   document.getElementById(
     "saveLot"
@@ -3984,6 +4026,7 @@ formatarDataHoraInput_(
 document.getElementById("addLotBtn")?.addEventListener("click", () => {
   loteEditandoId = null;
   document.getElementById("lotForm")?.reset();
+  renderPrecosPercursosLote_();
   document.getElementById("lotModalTitle").textContent = "Novo lote";
   document.getElementById("saveLot").textContent = "CRIAR LOTE";
   limparErroConfig_("lotError");
@@ -4021,9 +4064,13 @@ document.getElementById("lotForm")?.addEventListener("submit", async e => {
   const valorGeral = Number(document.getElementById("lotValorGeral").value);
   const valorLocal = Number(document.getElementById("lotValorLocal").value);
   const valorDupla = Number(document.getElementById("lotValorDupla").value);
+  const precosPercurso = coletarPrecosPercursosLote_();
 
   if (!nome || !dataInicio || !dataFim || !Number.isFinite(valorGeral) || valorGeral <= 0 || !Number.isFinite(valorLocal) || valorLocal <= 0 || !Number.isFinite(valorDupla) || valorDupla <= 0) {
-    return mostrarErroConfig_("lotError", "Preencha os dados do lote e informe os três valores corretamente.");
+    return mostrarErroConfig_("lotError", "Preencha os dados do lote e informe os valores padrão para categorias sem percurso.");
+  }
+  if (precosPercurso.some(p => !Number.isFinite(p.geral) || p.geral <= 0 || !Number.isFinite(p.local) || p.local <= 0 || !Number.isFinite(p.dupla) || p.dupla <= 0)) {
+    return mostrarErroConfig_("lotError", "Preencha Geral, Local e Dupla para todos os percursos.");
   }
 
   if (dataInicio > dataFim) {
@@ -4066,6 +4113,7 @@ console.log(
     valorGeral,
     valorLocal,
     valorDupla,
+    precosPercurso,
     evento: EVENTO_ATUAL
   }
 );
@@ -4155,6 +4203,7 @@ document
   valorGeral,
   valorLocal,
   valorDupla,
+  precosPercurso,
   evento: EVENTO_ATUAL
       }
     );
