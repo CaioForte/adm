@@ -2446,6 +2446,18 @@
           <label class="registration-field wide"><small>DESCRIÇÃO</small><textarea id="routeDescricao" rows="3" maxlength="1000" placeholder="Informações sobre o percurso..."></textarea></label>
           <label class="registration-field"><small>ORDEM DE EXIBIÇÃO</small><input id="routeOrdem" type="number" step="1" value="0"></label>
         </div>
+
+        <section id="routeGpxSection" class="route-gpx-section" hidden>
+          <div class="route-gpx-heading"><b>ARQUIVO GPX DO PERCURSO</b><small>Arquivo .gpx de até 5 MB. O arquivo ficará privado no Google Drive.</small></div>
+          <div id="routeGpxStatus" class="route-gpx-status">Nenhum arquivo GPX enviado.</div>
+          <label class="registration-field wide"><small>SELECIONAR ARQUIVO GPX</small><input id="routeGpxFile" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml"></label>
+          <div class="route-gpx-actions">
+            <button type="button" class="modal-secondary" id="uploadRouteGpx">ENVIAR / SUBSTITUIR GPX</button>
+            <button type="button" class="modal-secondary" id="removeRouteGpx" hidden>REMOVER GPX</button>
+          </div>
+          <small id="routeGpxFeedback" aria-live="polite"></small>
+        </section>
+
         <div id="routeError" class="registration-error" hidden></div>
       </div>
       <div class="modal-actions"><button type="button" class="modal-secondary" id="cancelRoute">CANCELAR</button><button type="submit" class="modal-primary" id="saveRoute">CADASTRAR PERCURSO</button></div>
@@ -2692,6 +2704,6 @@
 </div>
 </div></section>
 </main>
-<script src="js/main-v62.js?v=20261202-menu-percursos"></script>
+<script src="js/main-v62.js?v=20261202-gpx-ui"></script>
 </body>
 </html>
