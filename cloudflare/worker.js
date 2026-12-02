@@ -388,17 +388,20 @@ async function validarAcessoEventoRequisicao(request, env) {
 }
 
 
-function instanteDataHoraEvento(valor) {
+function instanteDataHoraEvento(valor, incluirMinutoFinal = false) {
   const texto = String(valor || "").trim().replace(" ", "T");
   if (!texto) return null;
   const normalizado = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(texto) ? texto : texto + "-03:00";
   const instante = Date.parse(normalizado);
-  return Number.isFinite(instante) ? instante : null;
+  if (!Number.isFinite(instante)) return null;
+  return incluirMinutoFinal && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(texto)
+    ? instante + 59999
+    : instante;
 }
 
 function obterPeriodoInscricoes(evento, agora = Date.now()) {
   const inicio = instanteDataHoraEvento(evento?.start_date);
-  const fim = instanteDataHoraEvento(evento?.registration_end_date);
+  const fim = instanteDataHoraEvento(evento?.registration_end_date, true);
   return {
     aberto: (inicio === null || agora >= inicio) && (fim === null || agora <= fim),
     aguardandoAbertura: inicio !== null && agora < inicio,
@@ -431,9 +434,9 @@ async function gerenciarEventos(request, env) {
     if (!/^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(id)) return resposta({ sucesso: false, mensagem: "O código deve ter de 3 a 40 caracteres: letras, números, hífen ou underline." }, 400);
     if (!nome || nome.length > 160) return resposta({ sucesso: false, mensagem: "Informe o nome do evento (até 160 caracteres)." }, 400);
     if (!["MTB", "TRAIL"].includes(tipo)) return resposta({ sucesso: false, mensagem: "Selecione MTB ou TRAIL." }, 400);
-if (inicio && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(inicio)) return resposta({ sucesso: false, mensagem: "Informe uma data e hora válidas para a abertura das inscrições." }, 400);
-    if (encerramento && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(encerramento)) return resposta({ sucesso: false, mensagem: "Informe uma data e hora válidas para o encerramento das inscrições." }, 400);
-    if (inicio && encerramento && instanteDataHoraEvento(encerramento) <= instanteDataHoraEvento(inicio)) return resposta({ sucesso: false, mensagem: "O encerramento das inscrições deve ser posterior à abertura." }, 400);
+if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(inicio) || instanteDataHoraEvento(inicio) === null) return resposta({ sucesso: false, mensagem: "Informe uma data e hora válidas para a abertura das inscrições." }, 400);
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(encerramento) || instanteDataHoraEvento(encerramento, true) === null) return resposta({ sucesso: false, mensagem: "Informe uma data e hora válidas para o encerramento das inscrições." }, 400);
+    if (instanteDataHoraEvento(encerramento, true) <= instanteDataHoraEvento(inicio)) return resposta({ sucesso: false, mensagem: "O encerramento das inscrições deve ser posterior à abertura." }, 400);
     if (maps && !/^https:\/\//i.test(maps)) return resposta({ sucesso: false, mensagem: "O link do Google Maps deve começar com https://." }, 400);
 
     if (action === "criar") {
