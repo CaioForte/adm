@@ -8576,6 +8576,7 @@ function abrirModalEvento_(id = null) {
   code.value = eventoEmEdicao_?.id || "";
   document.getElementById("eventType").value = eventoEmEdicao_?.type || "";
   document.getElementById("eventStartDate").value = eventoEmEdicao_?.start_date ? String(eventoEmEdicao_.start_date).replace(" ", "T").slice(0,16) : "";
+  document.getElementById("eventDate").value = eventoEmEdicao_?.event_date ? String(eventoEmEdicao_.event_date).slice(0,10) : "";
   const plateStart = document.getElementById("eventPlateStart");
   plateStart.value = eventoEmEdicao_?.plate_start_number ?? 1;
   const placaJaUtilizada = Boolean(eventoEmEdicao_ && Number(eventoEmEdicao_.last_plate_number) >= Number(eventoEmEdicao_.plate_start_number));
@@ -8614,6 +8615,7 @@ eventForm_?.addEventListener("submit", async e => {
     nome: document.getElementById("eventName").value.trim(),
     tipo: document.getElementById("eventType").value,
     inicioInscricoes: document.getElementById("eventStartDate").value,
+    dataEvento: document.getElementById("eventDate").value,
     mapsUrl: document.getElementById("eventMapsUrl").value.trim(),
     numeroInicialPlaca: Number(document.getElementById("eventPlateStart").value)
   };
