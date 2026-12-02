@@ -3736,3 +3736,109 @@ h1{
         height: 40px;
     }
 }
+
+
+/* =====================================================
+   MODAIS DE CADASTRO — PERCURSOS, LOTES E CATEGORIAS
+   Cabeçalho e ações permanecem visíveis; somente o
+   conteúdo do formulário recebe rolagem.
+   ===================================================== */
+#routeModal .management-modal,
+#lotModal .management-modal,
+#categoryModal .management-modal {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+}
+
+#routeModal .management-modal > .modal-head,
+#lotModal .management-modal > .modal-head,
+#categoryModal .management-modal > .modal-head {
+    position: relative;
+    top: auto;
+    flex: 0 0 auto;
+}
+
+#routeModal form,
+#lotModal form,
+#categoryModal form {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+#routeModal .registration-body,
+#lotModal .registration-body,
+#categoryModal .registration-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 22px;
+}
+
+#routeModal .modal-actions,
+#lotModal .modal-actions,
+#categoryModal .modal-actions {
+    position: relative;
+    z-index: 3;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 14px 20px;
+    background: #fff;
+    border-top: 1px solid var(--line);
+}
+
+@media (max-width: 700px) {
+    #routeModal.modal-backdrop,
+    #lotModal.modal-backdrop,
+    #categoryModal.modal-backdrop {
+        align-items: center;
+        justify-content: center;
+        overflow-y: auto;
+        padding: 9px;
+    }
+
+    #routeModal .management-modal,
+    #lotModal .management-modal,
+    #categoryModal .management-modal {
+        width: 100%;
+        max-height: calc(100vh - 18px);
+        max-height: calc(100dvh - 18px);
+        border-radius: 15px;
+    }
+
+    #routeModal .modal-head,
+    #lotModal .modal-head,
+    #categoryModal .modal-head {
+        padding: 15px 17px;
+    }
+
+    #routeModal .registration-body,
+    #lotModal .registration-body,
+    #categoryModal .registration-body {
+        padding: 16px 17px 22px;
+    }
+
+    #routeModal .modal-actions,
+    #lotModal .modal-actions,
+    #categoryModal .modal-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        padding: 12px 17px calc(12px + env(safe-area-inset-bottom));
+    }
+
+    #routeModal .modal-actions button,
+    #lotModal .modal-actions button,
+    #categoryModal .modal-actions button {
+        width: 100%;
+        min-height: 44px;
+        flex: 0 0 auto;
+    }
+}
