@@ -3353,11 +3353,11 @@ export default {
                    r.name AS route_name, r.distance_km AS route_distance_km
             FROM categories c
             LEFT JOIN routes r ON r.id = c.route_id AND r.event_id = c.event_id AND r.active = 1
-            WHERE event_id = ? AND active = 1
-            ORDER BY name COLLATE NOCASE
+            WHERE c.event_id = ? AND c.active = 1
+            ORDER BY c.name COLLATE NOCASE
           `).bind(evento).all(),
           env.DB.prepare(`
-            SELECT general_amount_cents, local_amount_cents, double_amount_cents, amount_cents
+            SELECT id, name, general_amount_cents, local_amount_cents, double_amount_cents, amount_cents
             FROM batches
             WHERE event_id = ? AND active = 1
               AND date(start_date) <= date(?)
