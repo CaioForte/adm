@@ -1613,7 +1613,7 @@ async function cadastrarInscricaoD1(request, env) {
   const partesDataHoje = new Intl.DateTimeFormat("en-US", {timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
   const hojeParts = {ano:Number(partesDataHoje.find(p=>p.type==="year").value),mes:Number(partesDataHoje.find(p=>p.type==="month").value),dia:Number(partesDataHoje.find(p=>p.type==="day").value)};
   for (const atleta of atletas) {
-    if (isPublic && idadeMaxima !== null) {
+    if (isPublic && idadeMaxima !== null && atleta.dataNascimento) {
       const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(atleta.dataNascimento);
       if (!match) return resposta({sucesso:false,mensagem:"Informe uma data de nascimento válida para o atleta " + atleta.indice + "."},400);
       const ano=Number(match[1]), mes=Number(match[2]), dia=Number(match[3]);
@@ -1626,6 +1626,12 @@ async function cadastrarInscricaoD1(request, env) {
   }
 
   for (const atleta of atletas) {
+    if (categoriaDupla && atleta.indice === 2) {
+      if (!atleta.nome || !/^\d{11}$/.test(atleta.cpf) || !validarCpfWorker(atleta.cpf)) {
+        return resposta({sucesso:false,mensagem:"Informe o nome e um CPF válido do Atleta 2."},400);
+      }
+      continue;
+    }
     if (!atleta.nome || !atleta.email ||
         !/^\d{11}$/.test(atleta.cpf) ||
         !validarCpfWorker(atleta.cpf)) {
@@ -1635,7 +1641,7 @@ async function cadastrarInscricaoD1(request, env) {
       }, 400);
     }
 
-    if (categoriaDupla && !atleta.sexo) {
+    if (categoriaDupla && atleta.indice === 1 && !atleta.sexo) {
       return resposta({
         sucesso: false,
         mensagem: `Informe o sexo do atleta ${atleta.indice}.`
@@ -1654,7 +1660,7 @@ async function cadastrarInscricaoD1(request, env) {
     const composicao = normalizarTexto(categoria.composition);
     const sexos = atletas.map(a => a.sexo);
 
-    if (composicao.includes("MASCULINA") &&
+    if (atletas[1].sexo && composicao.includes("MASCULINA") &&
         !sexos.every(s => s === "MASCULINO")) {
       return resposta({
         sucesso: false,
@@ -1662,7 +1668,7 @@ async function cadastrarInscricaoD1(request, env) {
       }, 400);
     }
 
-    if (composicao.includes("FEMININA") &&
+    if (atletas[1].sexo && composicao.includes("FEMININA") &&
         !sexos.every(s => s === "FEMININO")) {
       return resposta({
         sucesso: false,
@@ -1670,7 +1676,7 @@ async function cadastrarInscricaoD1(request, env) {
       }, 400);
     }
 
-    if (composicao.includes("MISTA") &&
+    if (atletas[1].sexo && composicao.includes("MISTA") &&
         !(sexos.includes("MASCULINO") && sexos.includes("FEMININO"))) {
       return resposta({
         sucesso: false,
@@ -1758,6 +1764,8 @@ async function cadastrarInscricaoD1(request, env) {
   ]);
 
   for (const atleta of atletas) {
+    // O Atleta 2 terá cadastro e documentos concluídos depois, pela consulta de CPF.
+    if (categoriaDupla && atleta.indice === 2) continue;
     const porTipo = new Map(
       atleta.documentos.map(d => [
         String(d.tipo || "").trim().toUpperCase(), d
@@ -1873,6 +1881,7 @@ async function cadastrarInscricaoD1(request, env) {
       // O valor integral fica apenas no primeiro atleta para não duplicar
       // a arrecadação nas consultas financeiras existentes.
       const valorAtleta = atleta.indice === 1 ? valorCentavos : 0;
+      const cadastroCompleto = !categoriaDupla || atleta.indice === 1;
 
       await env.DB.prepare(`
         INSERT INTO registrations (
@@ -1890,16 +1899,16 @@ async function cadastrarInscricaoD1(request, env) {
         atleta.nome,
         atleta.cpfOriginal,
         atleta.cpf,
-        atleta.email,
-        atleta.telefone,
-        atleta.dataNascimento || null,
-        atleta.estado || null,
-        atleta.cidade || null,
-        atleta.pcd || "NAO",
-        atleta.equipe || null,
+        cadastroCompleto ? atleta.email : null,
+        cadastroCompleto ? atleta.telefone : null,
+        cadastroCompleto ? (atleta.dataNascimento || null) : null,
+        cadastroCompleto ? (atleta.estado || null) : null,
+        cadastroCompleto ? (atleta.cidade || null) : null,
+        cadastroCompleto ? (atleta.pcd || "NAO") : null,
+        cadastroCompleto ? (atleta.equipe || null) : null,
         categoria.name,
         pagamento,
-        status,
+        cadastroCompleto ? status : "PENDENTE",
         valorAtleta,
         observacao,
         admin?.email || "SITE_PUBLICO",
