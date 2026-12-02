@@ -1507,7 +1507,7 @@ async function cadastrarInscricaoD1(request, env) {
   }
 
   const categoria = await env.DB.prepare(`
-    SELECT id,name,max_age,required_documents,is_local,participation_type,composition
+    SELECT id,name,max_age,required_documents,is_local,participation_type,composition,route_id
     FROM categories
     WHERE event_id=? AND active=1 AND lower(name)=lower(?)
     LIMIT 1
@@ -1692,29 +1692,32 @@ async function cadastrarInscricaoD1(request, env) {
       }, 400);
     }
 
+    let precoPercurso = null;
+    if (categoria.route_id) {
+      precoPercurso = await env.DB.prepare(`
+        SELECT general_amount_cents,local_amount_cents,double_amount_cents
+        FROM batch_route_prices
+        WHERE batch_id=? AND route_id=? AND event_id=? LIMIT 1
+      `).bind(lote.id,categoria.route_id,evento).first();
+      if (!precoPercurso) {
+        return resposta({sucesso:false,mensagem:"O lote vigente ainda não possui preços configurados para o percurso desta categoria."},400);
+      }
+    }
+    const tabelaPreco = precoPercurso || lote;
     valorCentavos = categoriaDupla
-      ? Number(lote.double_amount_cents ??
-          lote.general_amount_cents ??
-          lote.amount_cents ?? 0)
+      ? Number(tabelaPreco.double_amount_cents ?? tabelaPreco.general_amount_cents ?? lote.amount_cents ?? 0)
       : (categoriaLocal
-          ? Number(lote.local_amount_cents ??
-              lote.general_amount_cents ??
-              lote.amount_cents ?? 0)
-          : Number(lote.general_amount_cents ??
-              lote.amount_cents ?? 0));
+          ? Number(tabelaPreco.local_amount_cents ?? tabelaPreco.general_amount_cents ?? lote.amount_cents ?? 0)
+          : Number(tabelaPreco.general_amount_cents ?? lote.amount_cents ?? 0));
 
     if (!Number.isFinite(valorCentavos) || valorCentavos <= 0) {
-      return resposta({
-        sucesso: false,
-        mensagem: "O lote vigente não possui um valor válido para esta categoria."
-      }, 400);
+      return resposta({sucesso:false,mensagem:"O lote vigente não possui um valor válido para esta categoria e percurso."},400);
     }
 
     loteAplicado = {
-      id: lote.id,
-      nome: lote.name,
-      tipoValor: categoriaDupla ? "dupla" :
-        (categoriaLocal ? "local" : "geral")
+      id:lote.id,nome:lote.name,
+      percursoId:categoria.route_id || null,
+      tipoValor:categoriaDupla ? "dupla" : (categoriaLocal ? "local" : "geral")
     };
   }
 
@@ -2652,15 +2655,70 @@ async function gerenciarCatalogo(request, env) {
   if (!eventoExiste) return resposta({ sucesso: false, mensagem: "Evento não encontrado." }, 404);
 
   try {
+    if (acao === "adminPercursos" || acao === "listarPercursos") {
+      const result = await env.DB.prepare("SELECT id,name,distance_km,elevation_m,description,map_url,image_url,gpx_object_key,gpx_file_name,active,sort_order,created_at,updated_at FROM routes WHERE event_id=? ORDER BY sort_order,name COLLATE NOCASE").bind(evento).all();
+      const percursos = (result.results || []).map(x => ({ id:x.id,nome:x.name,distanciaKm:x.distance_km == null ? null : Number(x.distance_km),altimetriaM:x.elevation_m == null ? null : Number(x.elevation_m),descricao:x.description || "",mapaUrl:x.map_url || "",imagemUrl:x.image_url || "",possuiGpx:Boolean(x.gpx_object_key),nomeArquivoGpx:x.gpx_file_name || "",ativo:Number(x.active)===1,ordem:Number(x.sort_order||0),criadoEm:x.created_at||"",atualizadoEm:x.updated_at||"",evento }));
+      return resposta({ sucesso:true,dados:{evento,percursos} });
+    }
+
+    if (acao === "criarPercurso" || acao === "editarPercurso") {
+      const id=String(body.id||"").trim(), nome=String(body.nome||"").trim();
+      const distancia=body.distanciaKm===""||body.distanciaKm==null?null:Number(body.distanciaKm);
+      const altimetria=body.altimetriaM===""||body.altimetriaM==null?null:Number(body.altimetriaM);
+      const descricao=String(body.descricao||"").trim(), mapaUrl=String(body.mapaUrl||"").trim(), imagemUrl=String(body.imagemUrl||"").trim();
+      const ordem=Number.isFinite(Number(body.ordem))?Math.trunc(Number(body.ordem)):0;
+      if(!nome) return resposta({sucesso:false,mensagem:"Informe o nome do percurso."},400);
+      if(distancia!==null&&(!Number.isFinite(distancia)||distancia<=0||distancia>1000)) return resposta({sucesso:false,mensagem:"Informe uma distância válida em quilômetros."},400);
+      if(altimetria!==null&&(!Number.isInteger(altimetria)||altimetria<0||altimetria>30000)) return resposta({sucesso:false,mensagem:"Informe uma altimetria válida em metros."},400);
+      for(const link of [mapaUrl,imagemUrl]) if(link&&(!/^https:\/\//i.test(link)||link.length>2000)) return resposta({sucesso:false,mensagem:"Os links devem utilizar HTTPS e ser válidos."},400);
+      const duplicado=await env.DB.prepare("SELECT id FROM routes WHERE event_id=? AND lower(name)=lower(?) AND (?='' OR id<>?) LIMIT 1").bind(evento,nome,id,id).first();
+      if(duplicado) return resposta({sucesso:false,mensagem:"Já existe um percurso com este nome neste evento."},409);
+      if(acao==="criarPercurso"){
+        const novoId=`ROT-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
+        await env.DB.prepare("INSERT INTO routes (id,event_id,name,distance_km,elevation_m,description,map_url,image_url,active,sort_order) VALUES (?,?,?,?,?,?,?,?,1,?)").bind(novoId,evento,nome,distancia,altimetria,descricao,mapaUrl,imagemUrl,ordem).run();
+        // Inicializa o novo percurso com os valores padrão atuais de cada lote.
+        // O organizador pode personalizar a tabela por percurso ao editar o lote.
+        const lotesExistentes = await env.DB.prepare("SELECT id,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents FROM batches WHERE event_id=?").bind(evento).all();
+        for (const lote of (lotesExistentes.results || [])) {
+          await env.DB.prepare(`
+            INSERT OR IGNORE INTO batch_route_prices
+              (batch_id,route_id,event_id,general_amount_cents,local_amount_cents,double_amount_cents)
+            VALUES (?,?,?,?,?,?)
+          `).bind(
+            lote.id,novoId,evento,
+            Number(lote.general_amount_cents ?? lote.amount_cents ?? 0),
+            Number(lote.local_amount_cents ?? lote.general_amount_cents ?? lote.amount_cents ?? 0),
+            Number(lote.double_amount_cents ?? lote.general_amount_cents ?? lote.amount_cents ?? 0)
+          ).run();
+        }
+        return resposta({sucesso:true,dados:{criado:true,id:novoId,evento}});
+      }
+      if(!id) return resposta({sucesso:false,mensagem:"Percurso não informado."},400);
+      const atualizado=await env.DB.prepare("UPDATE routes SET name=?,distance_km=?,elevation_m=?,description=?,map_url=?,image_url=?,sort_order=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(nome,distancia,altimetria,descricao,mapaUrl,imagemUrl,ordem,id,evento).run();
+      if(!atualizado.meta?.changes) return resposta({sucesso:false,mensagem:"Percurso não encontrado para o evento selecionado."},404);
+      return resposta({sucesso:true,dados:{atualizado:true,id,evento}});
+    }
+
+    if(acao==="alterarStatusPercurso"){
+      const id=String(body.id||"").trim(); if(!id) return resposta({sucesso:false,mensagem:"Percurso não informado."},400);
+      const ativo=catalogoAtivo(body.ativo)?1:0;
+      if (!ativo) {
+        const vinculos = await env.DB.prepare("SELECT COUNT(*) AS total FROM categories WHERE event_id=? AND route_id=? AND active=1").bind(evento,id).first();
+        if (Number(vinculos?.total || 0) > 0) return resposta({sucesso:false,mensagem:"Este percurso está associado a categorias ativas. Altere primeiro o percurso dessas categorias para poder desativá-lo."},409);
+      }
+      const atualizado=await env.DB.prepare("UPDATE routes SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(ativo,id,evento).run();
+      if(!atualizado.meta?.changes) return resposta({sucesso:false,mensagem:"Percurso não encontrado para o evento selecionado."},404);
+      return resposta({sucesso:true,dados:{atualizado:true,id,ativo:ativo===1,evento}});
+    }
     if (acao === "adminCategorias" || acao === "listarCategorias") {
       const result = await env.DB.prepare(`
-        SELECT id, name, max_age, required_documents, is_local, participation_type, composition, active, created_at
+        SELECT id, name, max_age, required_documents, is_local, participation_type, composition, route_id, active, created_at
         FROM categories WHERE event_id = ? ORDER BY name COLLATE NOCASE
       `).bind(evento).all();
       const categorias = (result.results || []).map(x => ({
         id: x.id, nome: x.name, idadeMaxima: x.max_age == null ? null : Number(x.max_age),
         ativo: Number(x.active) === 1, local: Number(x.is_local) === 1,
-        tipoParticipacao: x.participation_type || "INDIVIDUAL", composicao: x.composition || "LIVRE",
+        tipoParticipacao: x.participation_type || "INDIVIDUAL", composicao: x.composition || "LIVRE", percursoId: x.route_id || "",
         criadoEm: x.created_at || "", evento,
         documentosObrigatorios: documentosCategoria(x.required_documents)
       }));
@@ -2668,21 +2726,46 @@ async function gerenciarCatalogo(request, env) {
     }
 
     if (acao === "lotes") {
-      const result = await env.DB.prepare(`
-        SELECT id, name, start_date, end_date, amount_cents,
-               general_amount_cents, local_amount_cents, double_amount_cents, active, created_at
-        FROM batches WHERE event_id = ? ORDER BY start_date, created_at
-      `).bind(evento).all();
-      const lotes = (result.results || []).map(x => ({
-        id: x.id, nome: x.name, dataInicio: x.start_date || "", dataFim: x.end_date || "",
-        valor: Number(x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
-        valorGeral: Number(x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
-        valorLocal: Number(x.local_amount_cents ?? x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
-        valorDupla: Number(x.double_amount_cents ?? x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
-        ativo: Number(x.active) === 1,
-        criadoEm: x.created_at || "", evento
-      }));
-      return resposta({ sucesso: true, dados: { evento, lotes } });
+      const [result, percursosResult] = await Promise.all([
+        env.DB.prepare(`
+          SELECT id, name, start_date, end_date, amount_cents,
+                 general_amount_cents, local_amount_cents, double_amount_cents, active, created_at
+          FROM batches WHERE event_id = ? ORDER BY start_date, created_at
+        `).bind(evento).all(),
+        env.DB.prepare(`
+          SELECT id, name FROM routes
+          WHERE event_id = ? AND active = 1
+          ORDER BY sort_order, name COLLATE NOCASE
+        `).bind(evento).all()
+      ]);
+      const percursos = percursosResult.results || [];
+      const lotes = [];
+      for (const x of (result.results || [])) {
+        const precosResult = await env.DB.prepare(`
+          SELECT route_id, general_amount_cents, local_amount_cents, double_amount_cents
+          FROM batch_route_prices WHERE batch_id = ? AND event_id = ?
+        `).bind(x.id, evento).all();
+        const porPercurso = new Map((precosResult.results || []).map(p => [p.route_id, p]));
+        const precosPercurso = percursos.map(r => {
+          const p = porPercurso.get(r.id);
+          return {
+            percursoId: r.id, percursoNome: r.name,
+            geral: Number(p?.general_amount_cents ?? x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
+            local: Number(p?.local_amount_cents ?? x.local_amount_cents ?? x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
+            dupla: Number(p?.double_amount_cents ?? x.double_amount_cents ?? x.general_amount_cents ?? x.amount_cents ?? 0) / 100
+          };
+        });
+        lotes.push({
+          id: x.id, nome: x.name, dataInicio: x.start_date || "", dataFim: x.end_date || "",
+          valor: Number(x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
+          valorGeral: Number(x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
+          valorLocal: Number(x.local_amount_cents ?? x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
+          valorDupla: Number(x.double_amount_cents ?? x.general_amount_cents ?? x.amount_cents ?? 0) / 100,
+          precosPercurso, ativo: Number(x.active) === 1,
+          criadoEm: x.created_at || "", evento
+        });
+      }
+      return resposta({ sucesso: true, dados: { evento, lotes, percursos: percursos.map(r => ({id:r.id,nome:r.name})) } });
     }
 
     if (acao === "criarCategoria" || acao === "editarCategoria") {
@@ -2697,6 +2780,11 @@ async function gerenciarCatalogo(request, env) {
       if (!["INDIVIDUAL", "DUPLA"].includes(tipoParticipacao) || !composicoesValidas.includes(composicao)) {
         return resposta({ sucesso: false, mensagem: "Tipo de participação ou composição inválida." }, 400);
       }
+      const percursoId = String(body.percursoId || "").trim();
+      if (percursoId) {
+        const percurso = await env.DB.prepare("SELECT id FROM routes WHERE id=? AND event_id=? AND active=1 LIMIT 1").bind(percursoId,evento).first();
+        if (!percurso) return resposta({ sucesso:false,mensagem:"O percurso selecionado não existe, está inativo ou pertence a outro evento." },400);
+      }
       const docs = documentosCategoria(body.documentosObrigatorios);
       if (local && !docs.includes("COMPROVANTE_RESIDENCIA")) docs.push("COMPROVANTE_RESIDENCIA");
       if (!nome) return resposta({ sucesso: false, mensagem: "Informe o nome da categoria." }, 400);
@@ -2707,13 +2795,13 @@ async function gerenciarCatalogo(request, env) {
       if (duplicada) return resposta({ sucesso: false, mensagem: "Já existe uma categoria com este nome neste evento." }, 409);
       if (acao === "criarCategoria") {
         const novoId = `CAT-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-        await env.DB.prepare(`INSERT INTO categories (id,event_id,name,max_age,required_documents,is_local,participation_type,composition,active) VALUES (?,?,?,?,?,?,?,?,1)`)
-          .bind(novoId, evento, nome, idade, JSON.stringify(docs), local ? 1 : 0, tipoParticipacao, composicao).run();
+        await env.DB.prepare(`INSERT INTO categories (id,event_id,name,max_age,required_documents,is_local,participation_type,composition,route_id,active) VALUES (?,?,?,?,?,?,?,?,?,1)`)
+          .bind(novoId, evento, nome, idade, JSON.stringify(docs), local ? 1 : 0, tipoParticipacao, composicao, percursoId || null).run();
         return resposta({ sucesso: true, dados: { criado: true, id: novoId, nome, idadeMaxima: idade, local, tipoParticipacao, composicao, ativo: true, evento, documentosObrigatorios: docs } });
       }
       if (!id) return resposta({ sucesso: false, mensagem: "Categoria não informada." }, 400);
-      const result = await env.DB.prepare(`UPDATE categories SET name=?, max_age=?, required_documents=?, is_local=?, participation_type=?, composition=? WHERE id=? AND event_id=?`)
-        .bind(nome, idade, JSON.stringify(docs), local ? 1 : 0, tipoParticipacao, composicao, id, evento).run();
+      const result = await env.DB.prepare(`UPDATE categories SET name=?, max_age=?, required_documents=?, is_local=?, participation_type=?, composition=?, route_id=? WHERE id=? AND event_id=?`)
+        .bind(nome, idade, JSON.stringify(docs), local ? 1 : 0, tipoParticipacao, composicao, percursoId || null, id, evento).run();
       if (!result.meta?.changes) return resposta({ sucesso: false, mensagem: "Categoria não encontrada para o evento selecionado." }, 404);
       return resposta({ sucesso: true, dados: { atualizado: true, id, nome, idadeMaxima: idade, local, tipoParticipacao, composicao, evento, documentosObrigatorios: docs } });
     }
@@ -2742,30 +2830,75 @@ async function gerenciarCatalogo(request, env) {
       const id = String(body.id || "").trim();
       const inicio = dataCatalogo(body.dataInicio);
       const fim = dataCatalogo(body.dataFim);
-      // Compatibilidade: chamadas antigas que enviam apenas "valor" usam o mesmo preço nos dois campos.
+      // Valores legados continuam servindo às categorias ainda sem percurso associado.
       const valorGeral = Number(body.valorGeral ?? body.valor);
       const valorLocal = Number(body.valorLocal ?? body.valorGeral ?? body.valor);
       const valorDupla = Number(body.valorDupla ?? body.valorGeral ?? body.valor);
       if (!nome) return resposta({ sucesso: false, mensagem: "Informe o nome do lote." }, 400);
       if (!inicio || !fim) return resposta({ sucesso: false, mensagem: "Informe a vigência do lote." }, 400);
       if (inicio > fim) return resposta({ sucesso: false, mensagem: "A data inicial não pode ser maior que a data final." }, 400);
-      if (!Number.isFinite(valorGeral) || valorGeral <= 0) return resposta({ sucesso: false, mensagem: "Informe um valor válido para a inscrição geral." }, 400);
-      if (!Number.isFinite(valorLocal) || valorLocal <= 0) return resposta({ sucesso: false, mensagem: "Informe um valor válido para a inscrição local." }, 400);
-      if (!Number.isFinite(valorDupla) || valorDupla <= 0) return resposta({ sucesso: false, mensagem: "Informe um valor válido para a inscrição de dupla." }, 400);
+      if (!Number.isFinite(valorGeral) || valorGeral < 0 || !Number.isFinite(valorLocal) || valorLocal < 0 || !Number.isFinite(valorDupla) || valorDupla < 0) {
+        return resposta({ sucesso: false, mensagem: "Os valores padrão não podem ser negativos." }, 400);
+      }
+      const categoriasSemPercurso = await env.DB.prepare("SELECT COUNT(*) AS total FROM categories WHERE event_id=? AND active=1 AND (route_id IS NULL OR route_id='')").bind(evento).first();
+      if (Number(categoriasSemPercurso?.total || 0) > 0 && (valorGeral <= 0 || valorLocal <= 0 || valorDupla <= 0)) {
+        return resposta({ sucesso:false,mensagem:"Informe os valores padrão para as categorias ativas que ainda não possuem percurso associado." },400);
+      }
+      const rotasResult = await env.DB.prepare("SELECT id FROM routes WHERE event_id=? AND active=1").bind(evento).all();
+      const rotasAtivas = rotasResult.results || [];
+      const precosRecebidos = Array.isArray(body.precosPercurso) ? body.precosPercurso : [];
+      const precosPorId = new Map();
+      for (const item of precosRecebidos) {
+        const percursoId = String(item.percursoId || "").trim();
+        const geral = Number(item.geral), local = Number(item.local), dupla = Number(item.dupla);
+        if (!percursoId || precosPorId.has(percursoId) ||
+            !Number.isFinite(geral) || geral <= 0 ||
+            !Number.isFinite(local) || local <= 0 ||
+            !Number.isFinite(dupla) || dupla <= 0) {
+          return resposta({ sucesso:false,mensagem:"Preencha os três preços de cada percurso com valores maiores que zero." },400);
+        }
+        precosPorId.set(percursoId, {
+          geral: Math.round(geral * 100), local: Math.round(local * 100), dupla: Math.round(dupla * 100)
+        });
+      }
+      if (precosPorId.size !== rotasAtivas.length || rotasAtivas.some(r => !precosPorId.has(r.id)) ||
+          [...precosPorId.keys()].some(routeId => !rotasAtivas.some(r => r.id === routeId))) {
+        return resposta({ sucesso:false,mensagem:"A tabela de preços precisa conter todos os percursos ativos deste evento." },400);
+      }
+
       const geralCentavos = Math.round(valorGeral * 100);
       const localCentavos = Math.round(valorLocal * 100);
       const duplaCentavos = Math.round(valorDupla * 100);
+      let loteId = id;
       if (acao === "criarLote") {
-        const novoId = `LOTE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+        loteId = `LOTE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
         await env.DB.prepare(`INSERT INTO batches (id,event_id,name,start_date,end_date,amount_cents,general_amount_cents,local_amount_cents,double_amount_cents,active) VALUES (?,?,?,?,?,?,?,?,?,1)`)
-          .bind(novoId, evento, nome, inicio, fim, geralCentavos, geralCentavos, localCentavos, duplaCentavos).run();
-        return resposta({ sucesso: true, dados: { criado: true, id: novoId, nome, dataInicio: inicio, dataFim: fim, valor: valorGeral, valorGeral, valorLocal, valorDupla, ativo: true, evento } });
+          .bind(loteId, evento, nome, inicio, fim, geralCentavos, geralCentavos, localCentavos, duplaCentavos).run();
+      } else {
+        if (!id) return resposta({ sucesso: false, mensagem: "Lote não informado." }, 400);
+        const result = await env.DB.prepare(`UPDATE batches SET name=?, start_date=?, end_date=?, amount_cents=?, general_amount_cents=?, local_amount_cents=?, double_amount_cents=? WHERE id=? AND event_id=?`)
+          .bind(nome, inicio, fim, geralCentavos, geralCentavos, localCentavos, duplaCentavos, id, evento).run();
+        if (!result.meta?.changes) return resposta({ sucesso: false, mensagem: "Lote não encontrado para o evento selecionado." }, 404);
       }
-      if (!id) return resposta({ sucesso: false, mensagem: "Lote não informado." }, 400);
-      const result = await env.DB.prepare(`UPDATE batches SET name=?, start_date=?, end_date=?, amount_cents=?, general_amount_cents=?, local_amount_cents=?, double_amount_cents=? WHERE id=? AND event_id=?`)
-        .bind(nome, inicio, fim, geralCentavos, geralCentavos, localCentavos, duplaCentavos, id, evento).run();
-      if (!result.meta?.changes) return resposta({ sucesso: false, mensagem: "Lote não encontrado para o evento selecionado." }, 404);
-      return resposta({ sucesso: true, dados: { atualizado: true, id, nome, dataInicio: inicio, dataFim: fim, valor: valorGeral, valorGeral, valorLocal, valorDupla, evento } });
+
+      for (const rota of rotasAtivas) {
+        const p = precosPorId.get(rota.id);
+        await env.DB.prepare(`
+          INSERT INTO batch_route_prices (batch_id,route_id,event_id,general_amount_cents,local_amount_cents,double_amount_cents,updated_at)
+          VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)
+          ON CONFLICT(batch_id,route_id) DO UPDATE SET
+            event_id=excluded.event_id,
+            general_amount_cents=excluded.general_amount_cents,
+            local_amount_cents=excluded.local_amount_cents,
+            double_amount_cents=excluded.double_amount_cents,
+            updated_at=CURRENT_TIMESTAMP
+        `).bind(loteId, rota.id, evento, p.geral, p.local, p.dupla).run();
+      }
+      return resposta({ sucesso:true, dados:{
+        [acao === "criarLote" ? "criado" : "atualizado"]:true,
+        id:loteId,nome,dataInicio:inicio,dataFim:fim,valor:valorGeral,
+        valorGeral,valorLocal,valorDupla,precosPercurso:precosRecebidos,evento
+      }});
     }
 
     return resposta({ sucesso: false, mensagem: "Ação de cadastro não reconhecida." }, 400);
@@ -3211,6 +3344,15 @@ export default {
         return resposta({ sucesso: true, dados: { evento: eventoAtivo } });
       }
 
+      if (url.pathname === "/public/routes" && request.method === "GET") {
+        const evento=String(url.searchParams.get("evento")||"").trim().toUpperCase();
+        if(!evento||evento.length>100) return resposta({sucesso:false,mensagem:"Evento inválido."},400);
+        const existe=await env.DB.prepare("SELECT id FROM events WHERE id=? AND active=1 LIMIT 1").bind(evento).first();
+        if(!existe) return resposta({sucesso:false,mensagem:"Evento não encontrado ou inativo."},404);
+        const result=await env.DB.prepare("SELECT r.id,r.name,r.distance_km,r.elevation_m,r.description,r.map_url,r.image_url,r.gpx_file_name,GROUP_CONCAT(c.name, ', ') AS categories FROM routes r LEFT JOIN categories c ON c.route_id=r.id AND c.event_id=r.event_id AND c.active=1 WHERE r.event_id=? AND r.active=1 GROUP BY r.id ORDER BY r.sort_order,r.name COLLATE NOCASE").bind(evento).all();
+        const percursos=(result.results||[]).map(r=>({id:r.id,nome:r.name,distanciaKm:r.distance_km==null?null:Number(r.distance_km),altimetriaM:r.elevation_m==null?null:Number(r.elevation_m),descricao:r.description||"",mapaUrl:r.map_url||"",imagemUrl:r.image_url||"",nomeArquivoGpx:r.gpx_file_name||"",categorias:r.categories||"",possuiGpx:Boolean(r.gpx_file_name)}));
+        return resposta({sucesso:true,dados:{evento,percursos}});
+      }
       if (url.pathname === "/public/categories" && request.method === "GET") {
         const evento = String(url.searchParams.get("evento") || "").trim().toUpperCase();
         if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
@@ -3230,13 +3372,15 @@ export default {
 
         const [result, lote] = await Promise.all([
           env.DB.prepare(`
-            SELECT id, name, max_age, is_local, participation_type, composition, required_documents
-            FROM categories
-            WHERE event_id = ? AND active = 1
-            ORDER BY name COLLATE NOCASE
+            SELECT c.id, c.name, c.max_age, c.is_local, c.participation_type, c.composition, c.required_documents, c.route_id,
+                   r.name AS route_name, r.distance_km AS route_distance_km
+            FROM categories c
+            LEFT JOIN routes r ON r.id = c.route_id AND r.event_id = c.event_id AND r.active = 1
+            WHERE c.event_id = ? AND c.active = 1
+            ORDER BY c.name COLLATE NOCASE
           `).bind(evento).all(),
           env.DB.prepare(`
-            SELECT general_amount_cents, local_amount_cents, double_amount_cents, amount_cents
+            SELECT id, name, general_amount_cents, local_amount_cents, double_amount_cents, amount_cents
             FROM batches
             WHERE event_id = ? AND active = 1
               AND date(start_date) <= date(?)
@@ -3246,18 +3390,29 @@ export default {
           `).bind(evento, hojeFortaleza, hojeFortaleza).first()
         ]);
 
-        const categorias = (result.results || []).map(c => {
+        const categorias = [];
+        for (const c of (result.results || [])) {
           const isTeam = String(c.participation_type || "INDIVIDUAL") === "DUPLA";
           const isLocal = Number(c.is_local) === 1;
+          let tabelaPreco = lote;
+          if (lote && c.route_id) {
+            tabelaPreco = await env.DB.prepare(`
+              SELECT general_amount_cents,local_amount_cents,double_amount_cents
+              FROM batch_route_prices WHERE batch_id=? AND route_id=? AND event_id=? LIMIT 1
+            `).bind(lote.id,c.route_id,evento).first();
+          }
           const valorCentavos = isTeam
-            ? Number(lote?.double_amount_cents ?? lote?.general_amount_cents ?? lote?.amount_cents ?? 0)
+            ? Number(tabelaPreco?.double_amount_cents ?? tabelaPreco?.general_amount_cents ?? 0)
             : (isLocal
-                ? Number(lote?.local_amount_cents ?? lote?.general_amount_cents ?? lote?.amount_cents ?? 0)
-                : Number(lote?.general_amount_cents ?? lote?.amount_cents ?? 0));
+                ? Number(tabelaPreco?.local_amount_cents ?? tabelaPreco?.general_amount_cents ?? 0)
+                : Number(tabelaPreco?.general_amount_cents ?? 0));
 
-          return {
+          categorias.push({
             id: c.id,
             name: c.name,
+            routeId: c.route_id || "",
+            routeName: c.route_name || "",
+            routeDistanceKm: c.route_distance_km == null ? null : Number(c.route_distance_km),
             type: isTeam ? "Dupla (2 atletas)" : "Individual",
             isTeam,
             participationType: c.participation_type || "INDIVIDUAL",
@@ -3270,11 +3425,10 @@ export default {
               return docs;
             })(),
             price: valorCentavos > 0 ? valorCentavos / 100 : null,
-            description: isTeam
-              ? "Inscrição conjunta para dois atletas • Percurso 50 km"
-              : "Categoria individual • Percurso 50 km"
-          };
-        });
+            description: [isTeam ? "Inscrição conjunta para dois atletas" : "Categoria individual",
+              c.route_name ? "Percurso: " + c.route_name + (c.route_distance_km ? " • " + Number(c.route_distance_km) + " km" : "") : ""].filter(Boolean).join(" • ")
+          });
+        }
         return resposta({ sucesso: true, dados: { evento, categorias } });
       }
 

@@ -695,7 +695,7 @@ if (paginaAtiva?.id === "patrocinios") {
       if (paginaAtiva?.id === "checklists") {
         await carregarChecklistsAdmin_();
       }
-      if (paginaAtiva?.id === "configuracoes") {
+      if (paginaAtiva?.id === "configuracoes" || paginaAtiva?.id === "percursos") {
   await carregarConfiguracoes_();
 }
       if (paginaAtiva?.id === "conteudo") {
@@ -828,6 +828,9 @@ const titles = {
   checklists:
     ["ORGANIZAÇÃO DO EVENTO", "Checklists"],
 
+  percursos:
+    ["GESTÃO DO EVENTO", "Percursos"],
+
   conteudo:
     ["SITE", "Conteúdo"],
 
@@ -922,7 +925,7 @@ if (page === "conteudo") {
   carregarConteudoSite_();
 }
 
-if (page === "configuracoes") {
+if (page === "configuracoes" || page === "percursos") {
   carregarConfiguracoes_();
 }
 
@@ -2974,9 +2977,7 @@ function atualizarValorCadastroAdmin_() {
     campo.readOnly = true;
     return;
   }
-  const valor = categoria?.tipoParticipacao === "DUPLA"
-    ? lote.valorDupla
-    : (categoria?.local ? lote.valorLocal : lote.valorGeral);
+  const valor = obterPrecoCategoriaNoLote_(lote, categoria);
   campo.value = Number(valor || 0).toFixed(2);
   campo.placeholder = "";
   campo.readOnly = true;
@@ -3113,8 +3114,10 @@ document
 
 let categoriasConfig = [];
 let lotesConfig = [];
+let percursosConfig = [];
 
 let loteEditandoId = null;
+let percursoEditandoId = null;
 
 
 function normalizarCategorias_(valor) {
@@ -3137,6 +3140,7 @@ function normalizarCategorias_(valor) {
       local: x.local === true || Number(x.local) === 1,
       tipoParticipacao,
       composicao: String(x.composicao || x.composition || "LIVRE").toUpperCase(),
+      percursoId: String(x.percursoId || x.route_id || "").trim(),
       documentosObrigatorios: Array.isArray(x.documentosObrigatorios)
         ? x.documentosObrigatorios.map(v => String(v || "").trim()).filter(Boolean)
         : String(x.documentosObrigatorios || "").split("|").map(v => v.trim()).filter(Boolean)
@@ -3200,8 +3204,53 @@ function normalizarLotes_(valor) {
     valorGeral: Number(x.valorGeral ?? x.valor ?? 0),
     valorLocal: Number(x.valorLocal ?? x.valorGeral ?? x.valor ?? 0),
     valorDupla: Number(x.valorDupla ?? x.valorGeral ?? x.valor ?? 0),
+    precosPercurso: Array.isArray(x.precosPercurso) ? x.precosPercurso.map(p => ({
+      percursoId: String(p.percursoId || "").trim(),
+      percursoNome: String(p.percursoNome || "").trim(),
+      geral: Number(p.geral || 0), local: Number(p.local || 0), dupla: Number(p.dupla || 0)
+    })) : [],
     ativo: x.ativo === true || String(x.ativo || "").toUpperCase() === "SIM"
   })).filter(x => x.nome);
+}
+
+function obterPrecoCategoriaNoLote_(lote, categoria) {
+  if (!lote || !categoria) return 0;
+  const tipo = categoria.tipoParticipacao === "DUPLA" ? "dupla" : (categoria.local ? "local" : "geral");
+  if (categoria.percursoId) {
+    const preco = (lote.precosPercurso || []).find(p => p.percursoId === categoria.percursoId);
+    return Number(preco?.[tipo] || 0);
+  }
+  return Number(tipo === "dupla" ? lote.valorDupla : tipo === "local" ? lote.valorLocal : lote.valorGeral) || 0;
+}
+
+function renderPrecosPercursosLote_(lote = null) {
+  const box = document.getElementById("lotRoutePrices");
+  if (!box) return;
+  const ativos = percursosConfig.filter(p => p.ativo);
+  if (!ativos.length) {
+    box.innerHTML = '<p class="categories-empty">Nenhum percurso ativo cadastrado. Os valores padrão abaixo serão utilizados pelas categorias sem percurso.</p>';
+    return;
+  }
+  box.innerHTML = '<div class="settings-section-head" style="margin-top:18px"><div><b>Preços por percurso</b><small>Informe Geral, Local e Dupla para cada percurso deste lote.</small></div></div>' +
+    '<div class="table-wrap"><table class="table"><thead><tr><th>PERCURSO</th><th>GERAL (R$)</th><th>LOCAL (R$)</th><th>DUPLA (R$)</th></tr></thead><tbody>' +
+    ativos.map(p => {
+      const atual = (lote?.precosPercurso || []).find(x => x.percursoId === p.id);
+      return '<tr><td><b>' + esc(p.nome) + '</b>' +
+        (p.distanciaKm ? '<small style="display:block;color:#888">' + Number(p.distanciaKm).toLocaleString("pt-BR") + ' km</small>' : '') +
+        '</td>' +
+        ['geral','local','dupla'].map(tipo => '<td><input type="number" min="0.01" step="0.01" required data-route-price data-route-id="' + esc(p.id) + '" data-price-type="' + tipo + '" value="' + (atual && Number(atual[tipo]) > 0 ? Number(atual[tipo]).toFixed(2) : '') + '" placeholder="0,00" style="width:110px;max-width:100%"></td>').join('') +
+        '</tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+function coletarPrecosPercursosLote_() {
+  const valores = new Map();
+  document.querySelectorAll("#lotRoutePrices [data-route-price]").forEach(input => {
+    const id = input.dataset.routeId;
+    if (!valores.has(id)) valores.set(id, {percursoId:id});
+    valores.get(id)[input.dataset.priceType] = Number(input.value);
+  });
+  return Array.from(valores.values());
 }
 
 function preencherSelectCategorias_(id, selecionada = "") {
@@ -3214,9 +3263,7 @@ function preencherSelectCategorias_(id, selecionada = "") {
     disponiveis.map(c => {
       let rotulo = c.nome;
       if (lote) {
-        const valor = c.tipoParticipacao === "DUPLA"
-          ? lote.valorDupla
-          : (c.local ? lote.valorLocal : lote.valorGeral);
+        const valor = obterPrecoCategoriaNoLote_(lote, c);
         rotulo += ` — R$ ${Number(valor || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       }
       return `<option value="${esc(c.nome)}">${esc(rotulo)}</option>`;
@@ -3340,32 +3387,144 @@ async function carregarConfiguracoes_() {
   const s = getSession();
   if (!s?.token) return;
   try {
-    const [categorias, lotes] = await Promise.all([
-  apiGet("adminCategorias", {
-    token: s.token,
-    evento: EVENTO_ATUAL
-  }),
-
-  apiGet("lotes", {
-    token: s.token,
-    evento: EVENTO_ATUAL
-  })
-]);
+    const [categorias, lotes, percursos] = await Promise.all([
+      apiGet("adminCategorias", { token: s.token, evento: EVENTO_ATUAL }),
+      apiGet("lotes", { token: s.token, evento: EVENTO_ATUAL }),
+      apiGet("adminPercursos", { token: s.token, evento: EVENTO_ATUAL })
+    ]);
 
     categoriasConfig = normalizarCategorias_(categorias?.categorias);
     lotesConfig = normalizarLotes_(lotes?.lotes);
+    percursosConfig = (percursos?.percursos || []).map(p => ({
+      id:String(p.id || ""), nome:String(p.nome || ""), distanciaKm:Number(p.distanciaKm || 0),
+      altimetriaM:Number(p.altimetriaM || 0), descricao:String(p.descricao || ""),
+      mapaUrl:String(p.mapaUrl || ""), imagemUrl:String(p.imagemUrl || ""), ordem:Number(p.ordem || 0),
+      ativo:p.ativo === true || Number(p.ativo) === 1
+    }));
 
     preencherSelectCategorias_("newCategoria");
     preencherSelectCategorias_("editCategoria");
+    preencherSelectPercursosCategoria_();
     atualizarValorCadastroAdmin_();
     //atualizarValorPorCategoria_("newCategoria", "newValor");
     renderCategoriasConfig_();
     renderLotesConfig_();
+    renderPercursosConfig_();
+    preencherSelectPercursosCategoria_();
     renderCategoryFilter_();
   } catch (e) {
     console.warn("Não foi possível carregar categorias/lotes", e);
     notificar("error", "ERRO NAS CONFIGURAÇÕES", e.message || "Não foi possível carregar os cadastros.");
   }
+}
+
+function renderPercursosConfig_() {
+  const box = document.getElementById("routesList");
+  const empty = document.getElementById("routesEmpty");
+  if (!box || !empty) return;
+  empty.hidden = percursosConfig.length > 0;
+  box.innerHTML = percursosConfig.map(p => `
+    <div class="management-row ${p.ativo ? "is-active" : "is-inactive"}" data-id="${esc(p.id)}">
+      <div class="management-main">
+        <small>PERCURSO</small><b>${esc(p.nome)}</b>
+        <span>${p.distanciaKm ? Number(p.distanciaKm).toLocaleString("pt-BR") + " km" : "Distância não informada"} ${p.altimetriaM ? " • " + Number(p.altimetriaM).toLocaleString("pt-BR") + " m+" : ""}</span>
+        ${p.mapaUrl ? '<span><a href="' + esc(p.mapaUrl) + '" target="_blank" rel="noopener">Abrir mapa</a></span>' : ""}
+      </div>
+      <span class="status-badge ${p.ativo ? "status-active" : "status-inactive"}">${p.ativo ? "ATIVO" : "INATIVO"}</span>
+      <div class="management-actions">
+        <button type="button" class="management-edit route-edit" data-id="${esc(p.id)}">EDITAR</button>
+        <button type="button" class="management-toggle route-toggle" data-id="${esc(p.id)}" data-active="${p.ativo}">${p.ativo ? "DESATIVAR" : "ATIVAR"}</button>
+      </div>
+    </div>`).join("");
+}
+
+function abrirEdicaoPercurso_(id) {
+  const p = percursosConfig.find(x => String(x.id) === String(id));
+  if (!p) return notificar("error", "PERCURSO NÃO ENCONTRADO", "Não foi possível localizar o percurso.");
+  percursoEditandoId = p.id;
+  document.getElementById("routeModalTitle").textContent = "Editar percurso";
+  document.getElementById("routeNome").value = p.nome || "";
+  document.getElementById("routeDistancia").value = p.distanciaKm || "";
+  document.getElementById("routeAltimetria").value = p.altimetriaM || "";
+  document.getElementById("routeMapaUrl").value = p.mapaUrl || "";
+  document.getElementById("routeImagemUrl").value = p.imagemUrl || "";
+  document.getElementById("routeDescricao").value = p.descricao || "";
+  document.getElementById("routeOrdem").value = p.ordem || 0;
+  document.getElementById("saveRoute").textContent = "SALVAR ALTERAÇÕES";
+  limparErroConfig_("routeError");
+  abrirModal_("routeModal");
+}
+
+document.getElementById("addRouteBtn")?.addEventListener("click", () => {
+  percursoEditandoId = null;
+  document.getElementById("routeForm")?.reset();
+  document.getElementById("routeModalTitle").textContent = "Novo percurso";
+  document.getElementById("routeOrdem").value = "0";
+  document.getElementById("saveRoute").textContent = "CADASTRAR PERCURSO";
+  limparErroConfig_("routeError");
+  abrirModal_("routeModal");
+});
+document.getElementById("closeRouteModal")?.addEventListener("click", () => fecharModal_("routeModal"));
+document.getElementById("cancelRoute")?.addEventListener("click", () => fecharModal_("routeModal"));
+document.getElementById("routesList")?.addEventListener("click", async e => {
+  const edit = e.target.closest(".route-edit");
+  if (edit) return abrirEdicaoPercurso_(edit.dataset.id);
+  const toggle = e.target.closest(".route-toggle");
+  if (!toggle) return;
+  const s = getSession();
+  if (!s?.token) return showLogin();
+  try {
+    await apiPost("alterarStatusPercurso", {
+      token:s.token, evento:EVENTO_ATUAL, id:toggle.dataset.id, ativo:toggle.dataset.active !== "true"
+    });
+    await carregarConfiguracoes_();
+    notificar("success","PERCURSO ATUALIZADO","O status do percurso foi alterado.");
+  } catch(err) {
+    notificar("error","NÃO FOI POSSÍVEL ALTERAR",err.message || "Tente novamente.");
+  }
+});
+document.getElementById("routeForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  const s = getSession();
+  if (!s?.token) return showLogin();
+  const nome = document.getElementById("routeNome").value.trim();
+  if (!nome) return mostrarErroConfig_("routeError","Informe o nome do percurso.");
+  const btn = document.getElementById("saveRoute");
+  btn.disabled = true;
+  btn.textContent = "SALVANDO...";
+  try {
+    await apiPost(percursoEditandoId ? "editarPercurso" : "criarPercurso", {
+      token:s.token, evento:EVENTO_ATUAL, id:percursoEditandoId || "",
+      nome, distanciaKm:document.getElementById("routeDistancia").value,
+      altimetriaM:document.getElementById("routeAltimetria").value,
+      mapaUrl:document.getElementById("routeMapaUrl").value.trim(),
+      imagemUrl:document.getElementById("routeImagemUrl").value.trim(),
+      descricao:document.getElementById("routeDescricao").value.trim(),
+      ordem:document.getElementById("routeOrdem").value
+    });
+    percursoEditandoId = null;
+    fecharModal_("routeModal");
+    await carregarConfiguracoes_();
+    notificar("success","PERCURSO SALVO","O percurso foi salvo com sucesso.");
+  } catch(err) {
+    mostrarErroConfig_("routeError",err.message || "Não foi possível salvar o percurso.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = percursoEditandoId ? "SALVAR ALTERAÇÕES" : "CADASTRAR PERCURSO";
+  }
+});
+
+function preencherSelectPercursosCategoria_(selecionada = "") {
+  const select = document.getElementById("categoryRouteId");
+  if (!select) return;
+  const atual = selecionada || select.value || "";
+  select.innerHTML = '<option value="">Sem percurso associado</option>' +
+    percursosConfig.filter(p => p.ativo).map(p =>
+      '<option value="' + esc(p.id) + '">' + esc(p.nome) +
+      (p.distanciaKm ? ' — ' + Number(p.distanciaKm).toLocaleString("pt-BR") + ' km' : '') +
+      '</option>'
+    ).join("");
+  if (Array.from(select.options).some(o => o.value === atual)) select.value = atual;
 }
 
 function renderCategoryFilter_() {
@@ -3424,6 +3583,7 @@ function renderCategoriasConfig_() {
             </span>
 
             ${c.local ? '<span class="category-documents-summary"><b>Categoria local — exclusiva para residentes</b></span>' : ''}
+            ${c.percursoId ? '<span class="category-documents-summary">Percurso: ' + esc(percursosConfig.find(p => p.id === c.percursoId)?.nome || 'Percurso associado') + '</span>' : '<span class="category-documents-summary">Sem percurso associado</span>'}
             <span class="category-documents-summary">
               ${c.documentosObrigatorios.length
                 ? `Documentos: ${c.documentosObrigatorios.map(rotuloDocumentoCategoria_).map(esc).join(", ")}`
@@ -3539,15 +3699,12 @@ function renderLotesConfig_() {
 
 
           <div class="management-price">
-
-            <small>GERAL / LOCAL / DUPLA</small>
-
+            <small>PREÇOS DO LOTE</small>
             <b>
-              R$ ${Number(l.valorGeral).toFixed(2).replace(".", ",")}
-              <span class="management-price-secondary">Local: R$ ${Number(l.valorLocal).toFixed(2).replace(".", ",")}</span>
-              <span class="management-price-secondary">Dupla: R$ ${Number(l.valorDupla).toFixed(2).replace(".", ",")}</span>
+              ${l.precosPercurso.length
+                ? l.precosPercurso.map(p => '<span class="management-price-secondary">' + esc(p.percursoNome) + ': Geral R$ ' + Number(p.geral).toFixed(2).replace(".", ",") + ' • Local R$ ' + Number(p.local).toFixed(2).replace(".", ",") + ' • Dupla R$ ' + Number(p.dupla).toFixed(2).replace(".", ",") + '</span>').join("")
+                : 'Sem percursos vinculados — padrão: R$ ' + Number(l.valorGeral).toFixed(2).replace(".", ",") + ' / R$ ' + Number(l.valorLocal).toFixed(2).replace(".", ",") + ' / R$ ' + Number(l.valorDupla).toFixed(2).replace(".", ",")}
             </b>
-
           </div>
 
 
@@ -3966,6 +4123,7 @@ formatarDataHoraInput_(
   document.getElementById("lotValorGeral").value = Number(lote.valorGeral ?? lote.valor ?? 0).toFixed(2);
   document.getElementById("lotValorLocal").value = Number(lote.valorLocal ?? lote.valorGeral ?? lote.valor ?? 0).toFixed(2);
   document.getElementById("lotValorDupla").value = Number(lote.valorDupla ?? lote.valorGeral ?? lote.valor ?? 0).toFixed(2);
+  renderPrecosPercursosLote_(lote);
 
   document.getElementById(
     "saveLot"
@@ -3984,6 +4142,7 @@ formatarDataHoraInput_(
 document.getElementById("addLotBtn")?.addEventListener("click", () => {
   loteEditandoId = null;
   document.getElementById("lotForm")?.reset();
+  renderPrecosPercursosLote_();
   document.getElementById("lotModalTitle").textContent = "Novo lote";
   document.getElementById("saveLot").textContent = "CRIAR LOTE";
   limparErroConfig_("lotError");
@@ -4021,9 +4180,20 @@ document.getElementById("lotForm")?.addEventListener("submit", async e => {
   const valorGeral = Number(document.getElementById("lotValorGeral").value);
   const valorLocal = Number(document.getElementById("lotValorLocal").value);
   const valorDupla = Number(document.getElementById("lotValorDupla").value);
+  const precosPercurso = coletarPrecosPercursosLote_();
 
-  if (!nome || !dataInicio || !dataFim || !Number.isFinite(valorGeral) || valorGeral <= 0 || !Number.isFinite(valorLocal) || valorLocal <= 0 || !Number.isFinite(valorDupla) || valorDupla <= 0) {
-    return mostrarErroConfig_("lotError", "Preencha os dados do lote e informe os três valores corretamente.");
+  const precisaPrecoPadrao = categoriasConfig.some(c => c.ativo && !c.percursoId);
+  if (!nome || !dataInicio || !dataFim ||
+      !Number.isFinite(valorGeral) || valorGeral < 0 ||
+      !Number.isFinite(valorLocal) || valorLocal < 0 ||
+      !Number.isFinite(valorDupla) || valorDupla < 0 ||
+      (precisaPrecoPadrao && (valorGeral <= 0 || valorLocal <= 0 || valorDupla <= 0))) {
+    return mostrarErroConfig_("lotError", precisaPrecoPadrao
+      ? "Preencha os valores padrão, pois existem categorias ativas sem percurso associado."
+      : "Confira os dados do lote e os valores padrão opcionais.");
+  }
+  if (precosPercurso.some(p => !Number.isFinite(p.geral) || p.geral <= 0 || !Number.isFinite(p.local) || p.local <= 0 || !Number.isFinite(p.dupla) || p.dupla <= 0)) {
+    return mostrarErroConfig_("lotError", "Preencha Geral, Local e Dupla para todos os percursos.");
   }
 
   if (dataInicio > dataFim) {
@@ -4066,6 +4236,7 @@ console.log(
     valorGeral,
     valorLocal,
     valorDupla,
+    precosPercurso,
     evento: EVENTO_ATUAL
   }
 );
@@ -4155,6 +4326,7 @@ document
   valorGeral,
   valorLocal,
   valorDupla,
+  precosPercurso,
   evento: EVENTO_ATUAL
       }
     );
@@ -4196,6 +4368,7 @@ document.getElementById("addCategoryBtn")?.addEventListener("click", () => {
   const composicao = document.getElementById("categoryComposition");
   if (tipo) tipo.value = "INDIVIDUAL";
   if (composicao) composicao.value = "LIVRE";
+  preencherSelectPercursosCategoria_("");
   atualizarOpcoesComposicaoCategoria_();
   const categoriaLocal = document.getElementById("categoryLocal");
   if (categoriaLocal) categoriaLocal.checked = false;
@@ -4243,6 +4416,7 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
   const documentosObrigatorios = documentosCategoriaSelecionados_();
   const tipoParticipacao = document.getElementById("categoryType")?.value || "INDIVIDUAL";
   const composicao = document.getElementById("categoryComposition")?.value || "LIVRE";
+  const percursoId = document.getElementById("categoryRouteId")?.value || "";
 
   if (!nome) {
 
@@ -4333,6 +4507,7 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
     local: categoriaLocal,
     tipoParticipacao,
     composicao,
+    percursoId,
     evento: EVENTO_ATUAL
   }
       );
@@ -4372,6 +4547,7 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
     local: categoriaLocal,
     tipoParticipacao,
     composicao,
+    percursoId,
     evento: EVENTO_ATUAL
   }
 );
@@ -4504,6 +4680,7 @@ function abrirEdicaoCategoria_(id) {
   if (tipo) tipo.value = categoria.tipoParticipacao || "INDIVIDUAL";
   atualizarOpcoesComposicaoCategoria_();
   if (composicao) composicao.value = categoria.composicao || "LIVRE";
+  preencherSelectPercursosCategoria_(categoria.percursoId || "");
   sincronizarComprovanteCategoriaLocal_();
 
 
