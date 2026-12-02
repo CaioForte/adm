@@ -3400,7 +3400,8 @@ async function carregarConfiguracoes_() {
       id:String(p.id || ""), nome:String(p.nome || ""), distanciaKm:Number(p.distanciaKm || 0),
       altimetriaM:Number(p.altimetriaM || 0), descricao:String(p.descricao || ""),
       mapaUrl:String(p.mapaUrl || ""), imagemUrl:String(p.imagemUrl || ""), ordem:Number(p.ordem || 0),
-      ativo:p.ativo === true || Number(p.ativo) === 1
+      ativo:p.ativo === true || Number(p.ativo) === 1,
+      possuiGpx:p.possuiGpx === true, nomeArquivoGpx:String(p.nomeArquivoGpx || "")
     }));
 
     preencherSelectCategorias_("newCategoria");
@@ -3451,6 +3452,9 @@ function abrirEdicaoPercurso_(id) {
   document.getElementById("routeImagemUrl").value = p.imagemUrl || "";
   document.getElementById("routeDescricao").value = p.descricao || "";
   document.getElementById("routeOrdem").value = p.ordem || 0;
+  document.getElementById("routeGpxSection").hidden = false;
+  document.getElementById("routeGpxFile").value = "";
+  atualizarStatusGpxModal_(p);
   document.getElementById("saveRoute").textContent = "SALVAR ALTERAÇÕES";
   limparErroConfig_("routeError");
   abrirModal_("routeModal");
@@ -3461,6 +3465,9 @@ document.getElementById("addRouteBtn")?.addEventListener("click", () => {
   document.getElementById("routeForm")?.reset();
   document.getElementById("routeModalTitle").textContent = "Novo percurso";
   document.getElementById("routeOrdem").value = "0";
+  document.getElementById("routeGpxSection").hidden = true;
+  document.getElementById("routeGpxFile").value = "";
+  document.getElementById("routeGpxFeedback").textContent = "";
   document.getElementById("saveRoute").textContent = "CADASTRAR PERCURSO";
   limparErroConfig_("routeError");
   abrirModal_("routeModal");
@@ -3514,6 +3521,46 @@ document.getElementById("routeForm")?.addEventListener("submit", async e => {
     btn.textContent = percursoEditandoId ? "SALVAR ALTERAÇÕES" : "CADASTRAR PERCURSO";
   }
 });
+
+
+function atualizarStatusGpxModal_(percurso) {
+  const status=document.getElementById("routeGpxStatus"), remover=document.getElementById("removeRouteGpx");
+  if(status) status.textContent=percurso?.possuiGpx ? "Arquivo atual: "+(percurso.nomeArquivoGpx||"GPX enviado") : "Nenhum arquivo GPX enviado.";
+  if(remover) remover.hidden=!percurso?.possuiGpx;
+}
+async function enviarArquivoGpxPercurso_() {
+  const percursoId=percursoEditandoId, file=document.getElementById("routeGpxFile")?.files?.[0];
+  const feedback=document.getElementById("routeGpxFeedback"), button=document.getElementById("uploadRouteGpx"), session=getSession();
+  if(!session?.token) return showLogin();
+  if(!percursoId){if(feedback)feedback.textContent="Salve o percurso antes de enviar o GPX.";return;}
+  if(!file){if(feedback)feedback.textContent="Selecione um arquivo .gpx.";return;}
+  if(!/\.gpx$/i.test(file.name)){if(feedback)feedback.textContent="O arquivo precisa ter extensão .gpx.";return;}
+  if(file.size<=0||file.size>5*1024*1024){if(feedback)feedback.textContent="O arquivo deve ter até 5 MB.";return;}
+  button.disabled=true;if(feedback)feedback.textContent="Validando e enviando arquivo...";
+  try{
+    const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Não foi possível ler o arquivo."));reader.onload=()=>resolve(String(reader.result||"").split(",")[1]||"");reader.readAsDataURL(file);});
+    const response=await fetch(WORKER_API_URL+"/admin/routes/gpx",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:session.token,evento:EVENTO_ATUAL,routeId:percursoId,action:"upload",fileName:file.name,fileBase64:base64})});
+    const result=await response.json();if(!response.ok||!result.sucesso)throw new Error(result.mensagem||"Não foi possível enviar o GPX.");
+    await carregarConfiguracoes_();const atualizado=percursosConfig.find(p=>String(p.id)===String(percursoId));atualizarStatusGpxModal_(atualizado);
+    document.getElementById("routeGpxFile").value="";if(feedback)feedback.textContent="GPX enviado com sucesso.";
+    notificar("success","GPX ENVIADO","O arquivo foi armazenado no Google Drive.");
+  }catch(error){if(feedback)feedback.textContent=error.message||"Falha ao enviar o GPX.";notificar("error","ERRO NO GPX",error.message||"Não foi possível enviar o arquivo.");}
+  finally{button.disabled=false;}
+}
+async function removerArquivoGpxPercurso_() {
+  const percursoId=percursoEditandoId,session=getSession();if(!session?.token||!percursoId)return;
+  if(!confirm("Deseja remover o arquivo GPX deste percurso?"))return;
+  const button=document.getElementById("removeRouteGpx"),feedback=document.getElementById("routeGpxFeedback");button.disabled=true;
+  try{
+    const response=await fetch(WORKER_API_URL+"/admin/routes/gpx",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:session.token,evento:EVENTO_ATUAL,routeId:percursoId,action:"remove"})});
+    const result=await response.json();if(!response.ok||!result.sucesso)throw new Error(result.mensagem||"Não foi possível remover o GPX.");
+    await carregarConfiguracoes_();const atualizado=percursosConfig.find(p=>String(p.id)===String(percursoId));atualizarStatusGpxModal_(atualizado);
+    if(feedback)feedback.textContent="Arquivo GPX removido.";notificar("success","GPX REMOVIDO","O percurso não possui mais arquivo GPX.");
+  }catch(error){if(feedback)feedback.textContent=error.message||"Falha ao remover o GPX.";notificar("error","ERRO NO GPX",error.message||"Não foi possível remover o arquivo.");}
+  finally{button.disabled=false;}
+}
+document.getElementById("uploadRouteGpx")?.addEventListener("click",enviarArquivoGpxPercurso_);
+document.getElementById("removeRouteGpx")?.addEventListener("click",removerArquivoGpxPercurso_);
 
 function preencherSelectPercursosCategoria_(selecionada = "") {
   const select = document.getElementById("categoryRouteId");
