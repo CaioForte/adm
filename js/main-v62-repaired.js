@@ -910,7 +910,7 @@ function render() {
 
         <td>
           <span class="pill ${classe(x.pagamento)}">
-            ${esc(x.pagamento)}
+            ${esc(x.pagamentoDupla || x.pagamento)}
           </span>
         </td>
 
