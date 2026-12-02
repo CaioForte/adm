@@ -6331,7 +6331,7 @@ fileUpload?.addEventListener(
         throw new Error(uploadResult.mensagem || "Não foi possível enviar o arquivo.");
       }
 
-      // Regra de negócio: comprovante anexado = pagamento Pago.      // Regra de negócio: comprovante anexado = pagamento Pago.
+      // Regra de negócio: comprovante anexado = pagamento Pago.
       // A alteração de pagamento também é processada pelo Worker/D1,
       // usando a mesma sessão administrativa.
       await apiPost(
@@ -7299,11 +7299,9 @@ async function enviarComprovantePeloPagamento_(file, id, overlay) {
       throw new Error(uploadResult.mensagem || 'Não foi possível enviar o comprovante.');
     }
 
-    // Regra: comprovante enviado => pagamento Pago.    // Regra: comprovante enviado => pagamento Pago.
-    // Fazemos a atualização também pelo endpoint de pagamento para
-    // garantir o comportamento mesmo quando o Web App ainda estiver
-    // usando uma versão anterior do backend. O backend novo valida
-    // novamente que existe comprovante antes de aceitar Pago.
+    // Regra: comprovante enviado => pagamento Pago.
+    // A atualização de pagamento é feita no Worker/D1 e valida
+    // novamente se existe um documento vinculado à inscrição.
     await apiPost('alterarPagamento', {
         evento: EVENTO_ATUAL,
       token: s.token,
