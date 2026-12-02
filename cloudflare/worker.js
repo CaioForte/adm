@@ -391,7 +391,7 @@ async function validarAcessoEventoRequisicao(request, env) {
 function instanteDataHoraEvento(valor) {
   const texto = String(valor || "").trim().replace(" ", "T");
   if (!texto) return null;
-  const normalizado = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(texto) ? texto : texto + "-03:00";
+  const normalizado = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(texto) ? texto : texto + "-03:00";
   const instante = Date.parse(normalizado);
   return Number.isFinite(instante) ? instante : null;
 }
@@ -431,8 +431,8 @@ async function gerenciarEventos(request, env) {
     if (!/^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(id)) return resposta({ sucesso: false, mensagem: "O código deve ter de 3 a 40 caracteres: letras, números, hífen ou underline." }, 400);
     if (!nome || nome.length > 160) return resposta({ sucesso: false, mensagem: "Informe o nome do evento (até 160 caracteres)." }, 400);
     if (!["MTB", "TRAIL"].includes(tipo)) return resposta({ sucesso: false, mensagem: "Selecione MTB ou TRAIL." }, 400);
-if (inicio && !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$/.test(inicio)) return resposta({ sucesso: false, mensagem: "Informe uma data e hora válidas para a abertura das inscrições." }, 400);
-    if (encerramento && !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$/.test(encerramento)) return resposta({ sucesso: false, mensagem: "Informe uma data e hora válidas para o encerramento das inscrições." }, 400);
+if (inicio && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(inicio)) return resposta({ sucesso: false, mensagem: "Informe uma data e hora válidas para a abertura das inscrições." }, 400);
+    if (encerramento && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(encerramento)) return resposta({ sucesso: false, mensagem: "Informe uma data e hora válidas para o encerramento das inscrições." }, 400);
     if (inicio && encerramento && instanteDataHoraEvento(encerramento) <= instanteDataHoraEvento(inicio)) return resposta({ sucesso: false, mensagem: "O encerramento das inscrições deve ser posterior à abertura." }, 400);
     if (maps && !/^https:\/\//i.test(maps)) return resposta({ sucesso: false, mensagem: "O link do Google Maps deve começar com https://." }, 400);
 
@@ -2114,6 +2114,9 @@ async function gerarCheckoutInscricao(request, env) {
   }
 
   const evento = String(body.evento || "").trim().toUpperCase();
+  const eventoPeriodo = await env.DB.prepare("SELECT start_date, registration_end_date FROM events WHERE id=? LIMIT 1").bind(evento).first();
+  const periodo = obterPeriodoInscricoes(eventoPeriodo);
+  if (!periodo.aberto) return resposta({ sucesso: false, mensagem: periodo.aguardandoAbertura ? "As inscrições ainda não foram abertas." : "O período de inscrições foi encerrado. Não é possível gerar um novo checkout." }, 403);
   const identificador = String(body.id || "").trim();
 
   const item = await env.DB.prepare(`
