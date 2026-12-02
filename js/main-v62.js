@@ -382,6 +382,17 @@ async function apiPost(
     return j.dados;
   }
 
+  if (action === "alterarPagamento") {
+    const r = await fetch(`${WORKER_API_URL}/admin/registration-payment`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const j = await r.json();
+    if (!r.ok || !j.sucesso) throw Error(j.mensagem || "Não foi possível alterar o pagamento.");
+    return j.dados;
+  }
+
   if (["criarDespesa", "editarDespesa", "excluirDespesa", "registrarPagamento", "vincularAnexoPagamento", "uploadAnexoDespesa"].includes(action)) {
     const r = await fetch(`${WORKER_API_URL}/admin/expenses`, {
       method: "POST",
@@ -6302,35 +6313,33 @@ fileUpload?.addEventListener(
         );
 
 
-      await apiPost(
-        "uploadArquivo",
-        {
-
+      const uploadResponse = await fetch(`${WORKER_API_URL}/admin/registration-file`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "upload",
           token: s.token,
-
+          evento: EVENTO_ATUAL,
           id: id,
+          fileName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          fileBase64: base64
+        })
+      });
+      const uploadResult = await uploadResponse.json();
+      if (!uploadResponse.ok || !uploadResult.sucesso) {
+        throw new Error(uploadResult.mensagem || "Não foi possível enviar o arquivo.");
+      }
 
-          nome: file.name,
-
-          mimeType:
-            file.type ||
-            "application/octet-stream",
-
-          arquivoBase64:
-            base64
-        }
-      );
-
-      // Regra de negócio: comprovante anexado = pagamento Pago.
-      // Fazemos a chamada também no frontend para manter o comportamento
-      // correto mesmo se o Web App publicado ainda estiver com a versão
-      // anterior do endpoint de upload. O backend atualizado continua
-      // validando que existe comprovante antes de aceitar Pago.
+      // Regra de negócio: comprovante anexado = pagamento Pago.      // Regra de negócio: comprovante anexado = pagamento Pago.
+      // A alteração de pagamento também é processada pelo Worker/D1,
+      // usando a mesma sessão administrativa.
       await apiPost(
         "alterarPagamento",
         {
           token: s.token,
           id: id,
+          evento: EVENTO_ATUAL,
           pagamento: "Pago"
         }
       );
