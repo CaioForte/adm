@@ -2424,10 +2424,12 @@
           <label class="registration-field wide"><small>NOME DO LOTE *</small><input id="lotNome" type="text" maxlength="80" placeholder="Ex.: 1º Lote" required></label>
           <label class="registration-field"><small>DATA INÍCIO *</small><input id="lotDataInicio" type="datetime-local" required></label>
           <label class="registration-field"><small>DATA FIM *</small><input id="lotDataFim" type="datetime-local" required></label>
-          <label class="registration-field"><small>VALOR INSCRIÇÃO GERAL *</small><div class="money-input"><span>R$</span><input id="lotValorGeral" type="number" min="0.01" step="0.01" placeholder="100,00" required></div></label>
-          <label class="registration-field"><small>VALOR INSCRIÇÃO LOCAL *</small><div class="money-input"><span>R$</span><input id="lotValorLocal" type="number" min="0.01" step="0.01" placeholder="70,00" required></div></label>
-          <label class="registration-field"><small>VALOR INSCRIÇÃO DUPLA *</small><div class="money-input"><span>R$</span><input id="lotValorDupla" type="number" min="0.01" step="0.01" placeholder="150,00" required></div></label>
+          <label class="registration-field"><small>VALOR PADRÃO — GERAL *</small><div class="money-input"><span>R$</span><input id="lotValorGeral" type="number" min="0.01" step="0.01" placeholder="100,00" required></div></label>
+          <label class="registration-field"><small>VALOR PADRÃO — LOCAL *</small><div class="money-input"><span>R$</span><input id="lotValorLocal" type="number" min="0.01" step="0.01" placeholder="70,00" required></div></label>
+          <label class="registration-field"><small>VALOR PADRÃO — DUPLA *</small><div class="money-input"><span>R$</span><input id="lotValorDupla" type="number" min="0.01" step="0.01" placeholder="150,00" required></div></label>
         </div>
+        <p style="font-size:12px;color:#888;margin-top:10px">Valores padrão utilizados somente para categorias que ainda não possuem percurso associado.</p>
+        <div id="lotRoutePrices"></div>
         <div id="lotError" class="registration-error" hidden></div>
       </div>
       <div class="modal-actions"><button type="button" class="modal-secondary" id="cancelLot">CANCELAR</button><button type="submit" class="modal-primary" id="saveLot">CRIAR LOTE</button></div>
