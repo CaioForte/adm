@@ -860,7 +860,8 @@ function render() {
 
         (
           f === "pago" &&
-          p === "pago"
+          p === "pago" &&
+          (!x.pairId || x.duplaCompleta)
         ) ||
 
         (
@@ -3932,19 +3933,20 @@ function renderPagamentos() {
   const rows = inscricoes.filter(x => {
     const texto = [x.numeroInscricao, x.nome, x.cpf, x.categoria].join(" ").toLowerCase();
     const pagamento = String(x.pagamento || "Pendente").toLowerCase();
-    return (!q || texto.includes(q)) && (filtro === "todos" || pagamento === filtro);
+    return (!q || texto.includes(q)) && (filtro === "todos" || (pagamento === filtro && (filtro !== "pago" || !x.pairId || x.duplaCompleta)));
   });
 
   body.innerHTML = rows.map(x => {
     const id = esc(x.numeroInscricao);
     const pagamento = String(x.pagamento || "Pendente");
+    const pagamentoExibido = x.pairId && !x.duplaCompleta && pagamento.toLowerCase() === "pago" ? "Pago - cadastro da dupla pendente" : pagamento;
     return `
       <tr>
         <td><b>#${id}</b></td>
         <td><b>${esc(x.nome)}</b><br><small>${esc(x.cpf)}</small></td>
         <td>${esc(x.categoria)}</td>
         <td><b>${moeda(x.valor)}</b></td>
-        <td><span class="pill ${classe(pagamento)}">${esc(pagamento)}</span></td>
+        <td><span class="pill ${classe(pagamento)}">${esc(pagamentoExibido)}</span></td>
         <td>${esc(x.formaPagamento || "—")}</td>
         <td>${esc(x.dataPagamento || "—")}</td>
         <td>${x.comprovanteUrl ? `<a href="${esc(x.comprovanteUrl)}" target="_blank" rel="noopener noreferrer" class="action">🧾 VER</a>` : "—"}</td>
