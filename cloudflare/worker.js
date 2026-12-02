@@ -396,7 +396,7 @@ async function gerenciarEventos(request, env) {
 
   const action = String(body.action || "listar");
   if (action === "listar") {
-    const r = await env.DB.prepare(`SELECT id, name, type, active, start_date, maps_url, plate_start_number, last_plate_number, created_at FROM events ORDER BY created_at DESC, name`).all();
+    const r = await env.DB.prepare(`SELECT id, name, type, active, start_date, event_date, maps_url, plate_start_number, last_plate_number, created_at FROM events ORDER BY created_at DESC, name`).all();
     return resposta({ sucesso: true, dados: { eventos: r.results || [] } });
   }
 
@@ -405,6 +405,7 @@ async function gerenciarEventos(request, env) {
     const nome = String(body.nome || "").trim();
     const tipo = String(body.tipo || "").trim().toUpperCase();
     const inicio = String(body.inicioInscricoes || "").trim();
+    const dataEvento = String(body.dataEvento || "").trim();
     const maps = String(body.mapsUrl || "").trim();
     const numeroInicialPlaca = Number(body.numeroInicialPlaca ?? 1);
     if (!Number.isSafeInteger(numeroInicialPlaca) || numeroInicialPlaca < 1 || numeroInicialPlaca > 999999999) return resposta({ sucesso: false, mensagem: "Informe um número inicial de placa entre 1 e 999.999.999." }, 400);
@@ -416,8 +417,8 @@ async function gerenciarEventos(request, env) {
     if (action === "criar") {
       const existe = await env.DB.prepare(`SELECT id FROM events WHERE id = ?`).bind(id).first();
       if (existe) return resposta({ sucesso: false, mensagem: "Já existe um evento com esse código." }, 409);
-      await env.DB.prepare(`INSERT INTO events (id, name, type, active, start_date, maps_url, plate_start_number, last_plate_number, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
-        .bind(id, nome, tipo, inicio || null, maps || null, numeroInicialPlaca, numeroInicialPlaca - 1).run();
+      await env.DB.prepare(`INSERT INTO events (id, name, type, active, start_date, event_date, maps_url, plate_start_number, last_plate_number, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
+        .bind(id, nome, tipo, inicio || null, dataEvento || null, maps || null, numeroInicialPlaca, numeroInicialPlaca - 1).run();
       return resposta({ sucesso: true, dados: { id } });
     }
 
@@ -425,11 +426,11 @@ async function gerenciarEventos(request, env) {
     if (!originalId) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
     if (id !== originalId) return resposta({ sucesso: false, mensagem: "O código do evento não pode ser alterado depois da criação, pois identifica inscrições e dados vinculados." }, 400);
     const result = await env.DB.prepare(`UPDATE events
-      SET name = ?, type = ?, start_date = ?, maps_url = ?,
+      SET name = ?, type = ?, start_date = ?, event_date = ?, maps_url = ?,
           plate_start_number = CASE WHEN last_plate_number = plate_start_number - 1 THEN ? ELSE plate_start_number END,
           last_plate_number = CASE WHEN last_plate_number = plate_start_number - 1 THEN ? - 1 ELSE last_plate_number END
       WHERE id = ?`)
-      .bind(nome, tipo, inicio || null, maps || null, numeroInicialPlaca, numeroInicialPlaca, originalId).run();
+      .bind(nome, tipo, inicio || null, dataEvento || null, maps || null, numeroInicialPlaca, numeroInicialPlaca, originalId).run();
     if (!result.meta?.changes) return resposta({ sucesso: false, mensagem: "Evento não encontrado." }, 404);
     return resposta({ sucesso: true, dados: { id: originalId } });
   }
@@ -3201,6 +3202,14 @@ export default {
 
 
     try {
+
+      if (url.pathname === "/public/event" && request.method === "GET") {
+        const evento = String(url.searchParams.get("evento") || "").trim().toUpperCase();
+        if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
+        const eventoAtivo = await env.DB.prepare("SELECT id, name, start_date, event_date, maps_url FROM events WHERE id = ? AND active = 1 LIMIT 1").bind(evento).first();
+        if (!eventoAtivo) return resposta({ sucesso: false, mensagem: "Evento não encontrado ou inativo." }, 404);
+        return resposta({ sucesso: true, dados: { evento: eventoAtivo } });
+      }
 
       if (url.pathname === "/public/categories" && request.method === "GET") {
         const evento = String(url.searchParams.get("evento") || "").trim().toUpperCase();
