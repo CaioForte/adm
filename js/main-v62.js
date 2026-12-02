@@ -3580,15 +3580,12 @@ function renderLotesConfig_() {
 
 
           <div class="management-price">
-
-            <small>GERAL / LOCAL / DUPLA</small>
-
+            <small>PREÇOS DO LOTE</small>
             <b>
-              R$ ${Number(l.valorGeral).toFixed(2).replace(".", ",")}
-              <span class="management-price-secondary">Local: R$ ${Number(l.valorLocal).toFixed(2).replace(".", ",")}</span>
-              <span class="management-price-secondary">Dupla: R$ ${Number(l.valorDupla).toFixed(2).replace(".", ",")}</span>
+              ${l.precosPercurso.length
+                ? l.precosPercurso.map(p => '<span class="management-price-secondary">' + esc(p.percursoNome) + ': Geral R$ ' + Number(p.geral).toFixed(2).replace(".", ",") + ' • Local R$ ' + Number(p.local).toFixed(2).replace(".", ",") + ' • Dupla R$ ' + Number(p.dupla).toFixed(2).replace(".", ",") + '</span>').join("")
+                : 'Sem percursos vinculados — padrão: R$ ' + Number(l.valorGeral).toFixed(2).replace(".", ",") + ' / R$ ' + Number(l.valorLocal).toFixed(2).replace(".", ",") + ' / R$ ' + Number(l.valorDupla).toFixed(2).replace(".", ",")}
             </b>
-
           </div>
 
 
