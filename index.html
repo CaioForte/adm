@@ -35,6 +35,7 @@
 	<button class="nav" data-page="despesas">↘ <span>Despesas</span></button>
     <button class="nav" data-page="patrocinios">★ <span>Patrocínios</span></button>
     <button class="nav" data-page="checklists">☑ <span>Checklists</span></button>
+    <button class="nav" data-page="percursos">⌁ <span>Percursos</span></button>
     <button class="nav" data-page="configuracoes">⚙ <span>Configurações</span></button>
     <button class="nav" data-page="eventos">▣ <span>Eventos</span></button>
     <button class="nav" data-page="usuarios">♙ <span>Usuários</span></button>
@@ -2411,16 +2412,26 @@
 
   </article>
 
+</section>
+
+<section class="page" id="percursos">
+  <div class="section-head">
+    <div>
+      <span>GESTÃO DO EVENTO</span>
+      <h2>Percursos</h2>
+      <p>Cadastre e gerencie os percursos disponíveis para as categorias do evento selecionado.</p>
+    </div>
+  </div>
   <article class="panel settings management-settings">
     <div class="settings-section-head settings-section-head-actions">
-      <div><b>Percursos</b><small>Cadastre as distâncias e associe cada categoria ao percurso correspondente.</small></div>
+      <div><b>Percursos cadastrados</b><small>Um percurso pode ser compartilhado por várias categorias.</small></div>
       <button class="primary small" type="button" id="addRouteBtn">+ NOVO PERCURSO</button>
     </div>
     <div id="routesList" class="management-list"></div>
-    <div id="routesEmpty" class="categories-empty" hidden>Nenhum percurso cadastrado.</div>
+    <div id="routesEmpty" class="categories-empty" hidden>Nenhum percurso cadastrado para este evento.</div>
   </article>
-
 </section>
+
 <div id="routeModal" class="modal-backdrop" hidden>
   <div class="detail-modal management-modal" role="dialog" aria-modal="true" aria-labelledby="routeModalTitle">
     <div class="modal-head"><div><span>PERCURSO DO EVENTO</span><h2 id="routeModalTitle">Novo percurso</h2></div><button type="button" class="modal-close" id="closeRouteModal">×</button></div>
