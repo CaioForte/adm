@@ -4179,8 +4179,15 @@ document.getElementById("lotForm")?.addEventListener("submit", async e => {
   const valorDupla = Number(document.getElementById("lotValorDupla").value);
   const precosPercurso = coletarPrecosPercursosLote_();
 
-  if (!nome || !dataInicio || !dataFim || !Number.isFinite(valorGeral) || valorGeral <= 0 || !Number.isFinite(valorLocal) || valorLocal <= 0 || !Number.isFinite(valorDupla) || valorDupla <= 0) {
-    return mostrarErroConfig_("lotError", "Preencha os dados do lote e informe os valores padrão para categorias sem percurso.");
+  const precisaPrecoPadrao = categoriasConfig.some(c => c.ativo && !c.percursoId);
+  if (!nome || !dataInicio || !dataFim ||
+      !Number.isFinite(valorGeral) || valorGeral < 0 ||
+      !Number.isFinite(valorLocal) || valorLocal < 0 ||
+      !Number.isFinite(valorDupla) || valorDupla < 0 ||
+      (precisaPrecoPadrao && (valorGeral <= 0 || valorLocal <= 0 || valorDupla <= 0))) {
+    return mostrarErroConfig_("lotError", precisaPrecoPadrao
+      ? "Preencha os valores padrão, pois existem categorias ativas sem percurso associado."
+      : "Confira os dados do lote e os valores padrão opcionais.");
   }
   if (precosPercurso.some(p => !Number.isFinite(p.geral) || p.geral <= 0 || !Number.isFinite(p.local) || p.local <= 0 || !Number.isFinite(p.dupla) || p.dupla <= 0)) {
     return mostrarErroConfig_("lotError", "Preencha Geral, Local e Dupla para todos os percursos.");
