@@ -2652,15 +2652,51 @@ async function gerenciarCatalogo(request, env) {
   if (!eventoExiste) return resposta({ sucesso: false, mensagem: "Evento não encontrado." }, 404);
 
   try {
+    if (acao === "adminPercursos" || acao === "listarPercursos") {
+      const result = await env.DB.prepare("SELECT id,name,distance_km,elevation_m,description,map_url,image_url,gpx_object_key,gpx_file_name,active,sort_order,created_at,updated_at FROM routes WHERE event_id=? ORDER BY sort_order,name COLLATE NOCASE").bind(evento).all();
+      const percursos = (result.results || []).map(x => ({ id:x.id,nome:x.name,distanciaKm:x.distance_km == null ? null : Number(x.distance_km),altimetriaM:x.elevation_m == null ? null : Number(x.elevation_m),descricao:x.description || "",mapaUrl:x.map_url || "",imagemUrl:x.image_url || "",possuiGpx:Boolean(x.gpx_object_key),nomeArquivoGpx:x.gpx_file_name || "",ativo:Number(x.active)===1,ordem:Number(x.sort_order||0),criadoEm:x.created_at||"",atualizadoEm:x.updated_at||"",evento }));
+      return resposta({ sucesso:true,dados:{evento,percursos} });
+    }
+
+    if (acao === "criarPercurso" || acao === "editarPercurso") {
+      const id=String(body.id||"").trim(), nome=String(body.nome||"").trim();
+      const distancia=body.distanciaKm===""||body.distanciaKm==null?null:Number(body.distanciaKm);
+      const altimetria=body.altimetriaM===""||body.altimetriaM==null?null:Number(body.altimetriaM);
+      const descricao=String(body.descricao||"").trim(), mapaUrl=String(body.mapaUrl||"").trim(), imagemUrl=String(body.imagemUrl||"").trim();
+      const ordem=Number.isFinite(Number(body.ordem))?Math.trunc(Number(body.ordem)):0;
+      if(!nome) return resposta({sucesso:false,mensagem:"Informe o nome do percurso."},400);
+      if(distancia!==null&&(!Number.isFinite(distancia)||distancia<=0||distancia>1000)) return resposta({sucesso:false,mensagem:"Informe uma distância válida em quilômetros."},400);
+      if(altimetria!==null&&(!Number.isInteger(altimetria)||altimetria<0||altimetria>30000)) return resposta({sucesso:false,mensagem:"Informe uma altimetria válida em metros."},400);
+      for(const link of [mapaUrl,imagemUrl]) if(link&&(!/^https:\/\//i.test(link)||link.length>2000)) return resposta({sucesso:false,mensagem:"Os links devem utilizar HTTPS e ser válidos."},400);
+      const duplicado=await env.DB.prepare("SELECT id FROM routes WHERE event_id=? AND lower(name)=lower(?) AND (?='' OR id<>?) LIMIT 1").bind(evento,nome,id,id).first();
+      if(duplicado) return resposta({sucesso:false,mensagem:"Já existe um percurso com este nome neste evento."},409);
+      if(acao==="criarPercurso"){
+        const novoId=`ROT-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
+        await env.DB.prepare("INSERT INTO routes (id,event_id,name,distance_km,elevation_m,description,map_url,image_url,active,sort_order) VALUES (?,?,?,?,?,?,?,?,1,?)").bind(novoId,evento,nome,distancia,altimetria,descricao,mapaUrl,imagemUrl,ordem).run();
+        return resposta({sucesso:true,dados:{criado:true,id:novoId,evento}});
+      }
+      if(!id) return resposta({sucesso:false,mensagem:"Percurso não informado."},400);
+      const atualizado=await env.DB.prepare("UPDATE routes SET name=?,distance_km=?,elevation_m=?,description=?,map_url=?,image_url=?,sort_order=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(nome,distancia,altimetria,descricao,mapaUrl,imagemUrl,ordem,id,evento).run();
+      if(!atualizado.meta?.changes) return resposta({sucesso:false,mensagem:"Percurso não encontrado para o evento selecionado."},404);
+      return resposta({sucesso:true,dados:{atualizado:true,id,evento}});
+    }
+
+    if(acao==="alterarStatusPercurso"){
+      const id=String(body.id||"").trim(); if(!id) return resposta({sucesso:false,mensagem:"Percurso não informado."},400);
+      const ativo=catalogoAtivo(body.ativo)?1:0;
+      const atualizado=await env.DB.prepare("UPDATE routes SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(ativo,id,evento).run();
+      if(!atualizado.meta?.changes) return resposta({sucesso:false,mensagem:"Percurso não encontrado para o evento selecionado."},404);
+      return resposta({sucesso:true,dados:{atualizado:true,id,ativo:ativo===1,evento}});
+    }
     if (acao === "adminCategorias" || acao === "listarCategorias") {
       const result = await env.DB.prepare(`
-        SELECT id, name, max_age, required_documents, is_local, participation_type, composition, active, created_at
+        SELECT id, name, max_age, required_documents, is_local, participation_type, composition, route_id, active, created_at
         FROM categories WHERE event_id = ? ORDER BY name COLLATE NOCASE
       `).bind(evento).all();
       const categorias = (result.results || []).map(x => ({
         id: x.id, nome: x.name, idadeMaxima: x.max_age == null ? null : Number(x.max_age),
         ativo: Number(x.active) === 1, local: Number(x.is_local) === 1,
-        tipoParticipacao: x.participation_type || "INDIVIDUAL", composicao: x.composition || "LIVRE",
+        tipoParticipacao: x.participation_type || "INDIVIDUAL", composicao: x.composition || "LIVRE", percursoId: x.route_id || "",
         criadoEm: x.created_at || "", evento,
         documentosObrigatorios: documentosCategoria(x.required_documents)
       }));
@@ -2697,6 +2733,11 @@ async function gerenciarCatalogo(request, env) {
       if (!["INDIVIDUAL", "DUPLA"].includes(tipoParticipacao) || !composicoesValidas.includes(composicao)) {
         return resposta({ sucesso: false, mensagem: "Tipo de participação ou composição inválida." }, 400);
       }
+      const percursoId = String(body.percursoId || "").trim();
+      if (percursoId) {
+        const percurso = await env.DB.prepare("SELECT id FROM routes WHERE id=? AND event_id=? AND active=1 LIMIT 1").bind(percursoId,evento).first();
+        if (!percurso) return resposta({ sucesso:false,mensagem:"O percurso selecionado não existe, está inativo ou pertence a outro evento." },400);
+      }
       const docs = documentosCategoria(body.documentosObrigatorios);
       if (local && !docs.includes("COMPROVANTE_RESIDENCIA")) docs.push("COMPROVANTE_RESIDENCIA");
       if (!nome) return resposta({ sucesso: false, mensagem: "Informe o nome da categoria." }, 400);
@@ -2707,13 +2748,13 @@ async function gerenciarCatalogo(request, env) {
       if (duplicada) return resposta({ sucesso: false, mensagem: "Já existe uma categoria com este nome neste evento." }, 409);
       if (acao === "criarCategoria") {
         const novoId = `CAT-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-        await env.DB.prepare(`INSERT INTO categories (id,event_id,name,max_age,required_documents,is_local,participation_type,composition,active) VALUES (?,?,?,?,?,?,?,?,1)`)
-          .bind(novoId, evento, nome, idade, JSON.stringify(docs), local ? 1 : 0, tipoParticipacao, composicao).run();
+        await env.DB.prepare(`INSERT INTO categories (id,event_id,name,max_age,required_documents,is_local,participation_type,composition,route_id,active) VALUES (?,?,?,?,?,?,?,?,?,1)`)
+          .bind(novoId, evento, nome, idade, JSON.stringify(docs), local ? 1 : 0, tipoParticipacao, composicao, percursoId || null).run();
         return resposta({ sucesso: true, dados: { criado: true, id: novoId, nome, idadeMaxima: idade, local, tipoParticipacao, composicao, ativo: true, evento, documentosObrigatorios: docs } });
       }
       if (!id) return resposta({ sucesso: false, mensagem: "Categoria não informada." }, 400);
-      const result = await env.DB.prepare(`UPDATE categories SET name=?, max_age=?, required_documents=?, is_local=?, participation_type=?, composition=? WHERE id=? AND event_id=?`)
-        .bind(nome, idade, JSON.stringify(docs), local ? 1 : 0, tipoParticipacao, composicao, id, evento).run();
+      const result = await env.DB.prepare(`UPDATE categories SET name=?, max_age=?, required_documents=?, is_local=?, participation_type=?, composition=?, route_id=? WHERE id=? AND event_id=?`)
+        .bind(nome, idade, JSON.stringify(docs), local ? 1 : 0, tipoParticipacao, composicao, percursoId || null, id, evento).run();
       if (!result.meta?.changes) return resposta({ sucesso: false, mensagem: "Categoria não encontrada para o evento selecionado." }, 404);
       return resposta({ sucesso: true, dados: { atualizado: true, id, nome, idadeMaxima: idade, local, tipoParticipacao, composicao, evento, documentosObrigatorios: docs } });
     }
@@ -3211,6 +3252,15 @@ export default {
         return resposta({ sucesso: true, dados: { evento: eventoAtivo } });
       }
 
+      if (url.pathname === "/public/routes" && request.method === "GET") {
+        const evento=String(url.searchParams.get("evento")||"").trim().toUpperCase();
+        if(!evento||evento.length>100) return resposta({sucesso:false,mensagem:"Evento inválido."},400);
+        const existe=await env.DB.prepare("SELECT id FROM events WHERE id=? AND active=1 LIMIT 1").bind(evento).first();
+        if(!existe) return resposta({sucesso:false,mensagem:"Evento não encontrado ou inativo."},404);
+        const result=await env.DB.prepare("SELECT r.id,r.name,r.distance_km,r.elevation_m,r.description,r.map_url,r.image_url,r.gpx_file_name,GROUP_CONCAT(c.name, ', ') AS categories FROM routes r LEFT JOIN categories c ON c.route_id=r.id AND c.event_id=r.event_id AND c.active=1 WHERE r.event_id=? AND r.active=1 GROUP BY r.id ORDER BY r.sort_order,r.name COLLATE NOCASE").bind(evento).all();
+        const percursos=(result.results||[]).map(r=>({id:r.id,nome:r.name,distanciaKm:r.distance_km==null?null:Number(r.distance_km),altimetriaM:r.elevation_m==null?null:Number(r.elevation_m),descricao:r.description||"",mapaUrl:r.map_url||"",imagemUrl:r.image_url||"",nomeArquivoGpx:r.gpx_file_name||"",categorias:r.categories||"",possuiGpx:Boolean(r.gpx_file_name)}));
+        return resposta({sucesso:true,dados:{evento,percursos}});
+      }
       if (url.pathname === "/public/categories" && request.method === "GET") {
         const evento = String(url.searchParams.get("evento") || "").trim().toUpperCase();
         if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
