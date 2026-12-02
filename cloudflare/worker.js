@@ -1935,6 +1935,15 @@ async function cadastrarInscricaoD1(request, env) {
 
       const arquivos = [];
 
+      // Os documentos do Atleta 2 serão recebidos somente na conclusão do cadastro.
+      if (categoriaDupla && atleta.indice === 2) {
+        registros.push({
+          id,numeroInscricao,numeroPlaca,nome:atleta.nome,cpf:atleta.cpfOriginal,
+          email:"",telefone:"",sexo:"",valor:0,arquivos:[]
+        });
+        continue;
+      }
+
       for (const doc of atleta.documentos) {
         const salvo = await uploadDocumentoInscricaoDrive(
           env,
