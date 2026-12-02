@@ -3184,6 +3184,24 @@ case "getExpenseFileWorker": {
   });
 }
 
+case "uploadRouteGpxWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, uploadRouteGpxWorker_(body));
+}
+
+case "getRouteGpxWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, obterRouteGpxWorker_(body));
+}
+
+case "deleteRouteGpxWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, excluirRouteGpxWorker_(body));
+}
+
 case "uploadAnexoDespesa":
   return resposta_(true, uploadAnexoDespesa_(body));
 
@@ -5152,6 +5170,81 @@ function obterAnexoInscricaoWorker_(body) {
     tamanho: bytes.length,
     base64: Utilities.base64Encode(bytes)
   };
+}
+
+function obterPastaPercursosWorker_(evento, criar) {
+  const eventoSeguro = String(evento || "").trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para o arquivo GPX.");
+
+  const raiz = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
+  const pastasPercursos = raiz.getFoldersByName("PERCURSOS");
+  const pastaPercursos = pastasPercursos.hasNext()
+    ? pastasPercursos.next()
+    : (criar ? raiz.createFolder("PERCURSOS") : null);
+  if (!pastaPercursos) return null;
+
+  const pastasEvento = pastaPercursos.getFoldersByName(eventoSeguro);
+  return pastasEvento.hasNext()
+    ? pastasEvento.next()
+    : (criar ? pastaPercursos.createFolder(eventoSeguro) : null);
+}
+
+function uploadRouteGpxWorker_(body) {
+  const evento = String(body.eventId || "").trim().toUpperCase();
+  const routeId = String(body.routeId || "").trim();
+  const nomeOriginal = String(body.fileName || "").trim();
+  const base64 = String(body.fileBase64 || "").trim();
+
+  if (!evento || !routeId) throw new Error("Evento e percurso são obrigatórios para o GPX.");
+  if (!/\.gpx$/i.test(nomeOriginal) || nomeOriginal.length > 180) throw new Error("Selecione um arquivo com extensão .gpx.");
+  if (!base64 || base64.length > 7 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+    throw new Error("Arquivo GPX vazio, inválido ou maior que 5 MB.");
+  }
+
+  let bytes;
+  try {
+    bytes = Utilities.base64Decode(base64);
+  } catch (erro) {
+    throw new Error("Não foi possível decodificar o arquivo GPX enviado.");
+  }
+  if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O arquivo GPX deve ter no máximo 5 MB.");
+
+  const pasta = obterPastaPercursosWorker_(evento, true);
+  const nomeSeguro = sanitizarNomeArquivo_(nomeOriginal).replace(/\.gpx$/i, "") + ".gpx";
+  const nomeFinal = sanitizarNomeArquivo_(routeId) + " - " + nomeSeguro;
+  const blob = Utilities.newBlob(bytes, "application/gpx+xml", nomeFinal);
+  const arquivo = pasta.createFile(blob);
+  return {
+    fileId: arquivo.getId(),
+    nome: arquivo.getName(),
+    mimeType: arquivo.getMimeType(),
+    tamanho: arquivo.getSize()
+  };
+}
+
+function obterRouteGpxWorker_(body) {
+  const fileId = String(body.fileId || "").trim();
+  if (!fileId) throw new Error("Identificador do arquivo GPX não informado.");
+  const arquivo = DriveApp.getFileById(fileId);
+  if (arquivo.isTrashed()) throw new Error("O arquivo GPX não está mais disponível no Google Drive.");
+  if (!/\.gpx$/i.test(arquivo.getName())) throw new Error("O arquivo solicitado não possui extensão GPX.");
+
+  const blob = arquivo.getBlob();
+  const bytes = blob.getBytes();
+  return {
+    nome: arquivo.getName(),
+    mimeType: blob.getContentType() || "application/gpx+xml",
+    tamanho: bytes.length,
+    base64: Utilities.base64Encode(bytes)
+  };
+}
+
+function excluirRouteGpxWorker_(body) {
+  const fileId = String(body.fileId || "").trim();
+  if (!fileId) throw new Error("Identificador do arquivo GPX não informado.");
+  const arquivo = DriveApp.getFileById(fileId);
+  arquivo.setTrashed(true);
+  return { excluido: true, fileId };
 }
 
 function uploadAnexoInscricaoViaWorker_(body) {
