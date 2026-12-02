@@ -2710,7 +2710,7 @@ async function baixarGpxPercurso(request, env) {
     const headers=new Headers(CORS_HEADERS);
     headers.set("Content-Type","application/gpx+xml; charset=utf-8");
     headers.set("Content-Length",String(bytes.length));
-    headers.set("Content-Disposition",'attachment; filename="'+nome+'"; filename*=UTF-8\\'\\''+encodeURIComponent(nome));
+    headers.set("Content-Disposition", "attachment; filename=" + JSON.stringify(nome));
     headers.set("Cache-Control","private, no-store, max-age=0");
     headers.set("X-Content-Type-Options","nosniff");
     return new Response(bytes,{status:200,headers});
