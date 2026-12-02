@@ -695,7 +695,7 @@ if (paginaAtiva?.id === "patrocinios") {
       if (paginaAtiva?.id === "checklists") {
         await carregarChecklistsAdmin_();
       }
-      if (paginaAtiva?.id === "configuracoes") {
+      if (paginaAtiva?.id === "configuracoes" || paginaAtiva?.id === "percursos") {
   await carregarConfiguracoes_();
 }
       if (paginaAtiva?.id === "conteudo") {
@@ -828,6 +828,9 @@ const titles = {
   checklists:
     ["ORGANIZAÇÃO DO EVENTO", "Checklists"],
 
+  percursos:
+    ["GESTÃO DO EVENTO", "Percursos"],
+
   conteudo:
     ["SITE", "Conteúdo"],
 
@@ -922,7 +925,7 @@ if (page === "conteudo") {
   carregarConteudoSite_();
 }
 
-if (page === "configuracoes") {
+if (page === "configuracoes" || page === "percursos") {
   carregarConfiguracoes_();
 }
 
