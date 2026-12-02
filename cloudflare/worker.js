@@ -2378,8 +2378,6 @@ async function obterDetalheInscricao(request, env) {
     LIMIT 1
   `).bind(evento, identificador, identificador).first();
   if (!item) return resposta({ sucesso: false, mensagem: "Inscrição não encontrada." }, 404);
-  try { await sincronizarDocumentosInscricaoDrive(env,item); }
-  catch(error) { console.error("Não foi possível sincronizar anexos antigos da inscrição:",error?.message||String(error)); }
   const docsResult = await env.DB.prepare(`SELECT file_name, object_key, content_type FROM registration_documents WHERE registration_id=? ORDER BY created_at`).bind(item.id).all();
   const arquivos = (docsResult.results || []).filter(d => String(d.object_key || "").startsWith("drive:")).map(d => ({ nome:d.file_name, fileId:String(d.object_key).slice(6), mimeType:d.content_type || "application/octet-stream", viaWorker:true }));
   return resposta({ sucesso: true, dados: {
