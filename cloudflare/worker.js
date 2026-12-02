@@ -2632,7 +2632,7 @@ async function chamarGasArquivoInscricao(env, payload) {
 }
 
 async function sincronizarDocumentosInscricaoDrive(env, inscricao) {
-  const dados = await chamarGasArquivoInscricao(env, { action:"listRegistrationFilesWorker", numero:inscricao.registration_number });
+  const dados = await chamarGasArquivoInscricao(env, { action:"listRegistrationFilesWorker", numero:inscricao.registration_number, cpf:inscricao.cpf || "" });
   const arquivos = Array.isArray(dados.arquivos) ? dados.arquivos : [];
   for (const arquivo of arquivos) {
     const fileId = String(arquivo.fileId || "").trim();
@@ -2717,18 +2717,18 @@ async function obterArquivoDocumentoInscricao(request, env) {
   if(!fileId||!evento) return resposta({sucesso:false,mensagem:"Documento inválido."},400);
   if(!(await acessoEventoPermitido(admin,evento,env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento."},403);
   const vinculo=await env.DB.prepare(`
-    SELECT d.object_key,r.registration_number FROM registration_documents d
+    SELECT d.object_key,r.registration_number,r.cpf FROM registration_documents d
     INNER JOIN registrations r ON r.id=d.registration_id
     WHERE d.object_key=? AND r.event_id=? LIMIT 1
   `).bind("drive:"+fileId,evento).first();
   if(!vinculo) return resposta({sucesso:false,mensagem:"Documento não encontrado ou sem permissão."},404);
   try {
-    const dados=await chamarGasArquivoInscricao(env,{action:"getRegistrationFileWorker",numero:vinculo.registration_number,fileId});
+    const dados=await chamarGasArquivoInscricao(env,{action:"getRegistrationFileWorker",numero:vinculo.registration_number,cpf:vinculo.cpf||"",fileId});
     if(!dados.base64) return resposta({sucesso:false,mensagem:"O arquivo não foi localizado na pasta desta inscrição."},404);
     const binary=atob(dados.base64),bytes=new Uint8Array(binary.length);
     for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
     const mime=String(dados.mimeType||"application/octet-stream").toLowerCase(),inline=mime==="application/pdf"||mime.startsWith("image/");
-    const nome=String(dados.nome||"documento").replace(/[\\r\\n"\\\\]/g,"_");
+    const nome=String(dados.nome||"documento").replace(/[\r\n"\\]/g,"_");
     const headers=new Headers(CORS_HEADERS);
     headers.set("Content-Type",mime);
     headers.set("Content-Disposition",`${inline?"inline":"attachment"}; filename="${nome}"; filename*=UTF-8''${encodeURIComponent(nome)}`);
