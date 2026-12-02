@@ -3540,12 +3540,13 @@ async function consultarInscricaoPublica(request, env) {
     const principal=atleta.pair_id?(registros.find(x=>String(x.registration_number||"").endsWith("-1"))||registros.find(x=>Number(x.amount_cents||0)>0)||atleta):atleta;
     const cadastroCompleto=Boolean(atleta.email&&atleta.phone&&atleta.birth_date&&atleta.sex&&atleta.state&&atleta.city);
     const isAtleta2=Boolean(atleta.pair_id&&String(atleta.registration_number||"").endsWith("-2"));
+    const duplaCompleta=Boolean(atleta.pair_id&&registros.length===2&&registros.every(x=>String(x.registration_status||"").toUpperCase()==="CONFIRMADO"));
     const categoria=await env.DB.prepare("SELECT required_documents,is_local FROM categories WHERE event_id=? AND lower(name)=lower(?) LIMIT 1").bind(evento,atleta.category_name).first();
     const docs=documentosCategoria(categoria?.required_documents);
     if(Number(categoria?.is_local)===1&&!docs.includes("COMPROVANTE_RESIDENCIA"))docs.push("COMPROVANTE_RESIDENCIA");
     return resposta({sucesso:true,dados:{
       dupla:Boolean(atleta.pair_id),categoria:atleta.category_name||"",pagamento:principal.payment_status||"",
-      statusInscricao:atleta.registration_status||"",
+      statusInscricao:atleta.pair_id?(duplaCompleta?"CONFIRMADO":"PENDENTE"):(atleta.registration_status||""),duplaCompleta,
       checkoutUrl:periodo.aberto&&String(principal.checkout_url||"").startsWith("https://checkout.infinitepay.io/")?principal.checkout_url:"",
       periodoInscricaoAberto:periodo.aberto,inscricoesEncerradas:periodo.encerrado,
       atletaConsultadoId:atleta.id,atletaConsultadoNumero:atleta.registration_number,isAtleta2,cadastroCompleto,
