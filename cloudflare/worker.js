@@ -2679,7 +2679,7 @@ async function gerenciarDocumentoInscricao(request, env) {
     if (!bytes.length || bytes.length>5*1024*1024) return resposta({sucesso:false,mensagem:"O arquivo deve ter no máximo 5 MB."},400);
 
     const salvo = await chamarGasArquivoInscricao(env,{
-      action:"uploadAnexoInscricaoWorker",numero:inscricao.registration_number,nome:fileName,mimeType,arquivoBase64:base64,
+      action:"uploadAnexoInscricaoWorker",evento,numero:inscricao.registration_number,nome:fileName,mimeType,arquivoBase64:base64,
       nomeAtleta:inscricao.name,cpf:inscricao.cpf||"",tipoDocumento:String(body.tipoDocumento||"ANEXO")
     });
     if (!salvo.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
