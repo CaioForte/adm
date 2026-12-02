@@ -3485,6 +3485,43 @@ async function consultarStatusPorReferenciaPublica(request, env) {
     return resposta({ sucesso: false, mensagem: "Não foi possível consultar o pagamento. Tente novamente." }, 500);
   }
 }
+async function completarCadastroAtletaDuplaPublico(request, env) {
+  try {
+    const body=await request.json().catch(()=>({}));
+    const evento=String(body.evento||"").trim().toUpperCase(),cpf=String(body.cpf||"").replace(/\D/g,""),a=body.atleta||{};
+    if(!evento||evento.length>100||!/^\d{11}$/.test(cpf)||!validarCpfWorker(cpf))return resposta({sucesso:false,mensagem:"Informe um evento e CPF válidos."},400);
+    const registro=await env.DB.prepare("SELECT * FROM registrations WHERE event_id=? AND cpf_normalized=? AND pair_id IS NOT NULL LIMIT 1").bind(evento,cpf).first();
+    if(!registro)return resposta({sucesso:false,mensagem:"Não encontramos cadastro de dupla pendente para este CPF."},404);
+    if(String(registro.registration_number||"").endsWith("-1"))return resposta({sucesso:false,mensagem:"Consulte usando o CPF do Atleta 2 para completar os dados dele."},400);
+    if(registro.email&&registro.birth_date&&registro.sex&&registro.phone&&registro.state&&registro.city)return resposta({sucesso:false,mensagem:"O cadastro deste atleta já foi concluído."},409);
+    const nome=String(a.nome||registro.name||"").trim(),email=String(a.email||"").trim(),telefone=String(a.telefone||a.phone||"").trim();
+    const nascimento=String(a.dataNascimento||a.birth_date||"").trim(),sr=String(a.sexo||a.sex||"").trim().toUpperCase();
+    const sexo=["M","MASCULINO","HOMEM"].includes(sr)?"MASCULINO":["F","FEMININO","MULHER"].includes(sr)?"FEMININO":"";
+    const estado=String(a.estado||a.state||"").trim().toUpperCase(),cidade=String(a.cidade||a.city||"").trim(),pcd=String(a.pcd||"NAO").trim().toUpperCase(),equipe=String(a.equipe||a.team||"").trim();
+    if(!nome||!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||telefone.replace(/\D/g,"").length<10||!sexo||!estado||!cidade||!/^\d{4}-\d{2}-\d{2}$/.test(nascimento))return resposta({sucesso:false,mensagem:"Preencha todos os dados obrigatórios do Atleta 2."},400);
+    const categoria=await env.DB.prepare("SELECT max_age,required_documents,is_local,composition FROM categories WHERE event_id=? AND lower(name)=lower(?) LIMIT 1").bind(evento,registro.category_name).first();
+    if(!categoria)return resposta({sucesso:false,mensagem:"Não foi possível validar a categoria da dupla."},404);
+    const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(nascimento),ano=Number(m[1]),mes=Number(m[2]),dia=Number(m[3]),data=new Date(ano,mes-1,dia);
+    if(data.getFullYear()!==ano||data.getMonth()!==mes-1||data.getDate()!==dia||data>Date.now())return resposta({sucesso:false,mensagem:"Informe uma data de nascimento válida."},400);
+    const p=new Intl.DateTimeFormat("en-US",{timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()),hoje={ano:Number(p.find(x=>x.type==="year").value),mes:Number(p.find(x=>x.type==="month").value),dia:Number(p.find(x=>x.type==="day").value)};
+    let idade=hoje.ano-ano;if(hoje.mes<mes||(hoje.mes===mes&&hoje.dia<dia))idade--;
+    if(categoria.max_age!=null&&idade>Number(categoria.max_age))return resposta({sucesso:false,mensagem:"O Atleta 2 não atende ao limite de idade desta categoria."},400);
+    const parceiro=await env.DB.prepare("SELECT sex,payment_status FROM registrations WHERE event_id=? AND pair_id=? AND id<>? LIMIT 1").bind(evento,registro.pair_id,registro.id).first(),comp=String(categoria.composition||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
+    if(comp.includes("MASCULINA")&&(sexo!=="MASCULINO"||parceiro?.sex!=="MASCULINO"))return resposta({sucesso:false,mensagem:"Esta categoria exige dois atletas do sexo masculino."},400);
+    if(comp.includes("FEMININA")&&(sexo!=="FEMININO"||parceiro?.sex!=="FEMININO"))return resposta({sucesso:false,mensagem:"Esta categoria exige duas atletas do sexo feminino."},400);
+    if(comp.includes("MISTA")&&sexo===parceiro?.sex)return resposta({sucesso:false,mensagem:"Esta categoria exige uma atleta e um atleta."},400);
+    const obrigatorios=documentosCategoria(categoria.required_documents);
+    if(Number(categoria.is_local)===1&&!obrigatorios.includes("COMPROVANTE_RESIDENCIA"))obrigatorios.push("COMPROVANTE_RESIDENCIA");
+    const docs=Array.isArray(a.documentos)?a.documentos:[],porTipo=new Map(docs.map(d=>[String(d.tipo||"").trim().toUpperCase(),d])),permitidos=new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
+    for(const tipo of obrigatorios){const d=porTipo.get(tipo);if(!d||!String(d.arquivoBase64||"").trim())return resposta({sucesso:false,mensagem:"Anexe o documento obrigatório "+tipo+" do Atleta 2."},400);}
+    for(const d of docs){if(!obrigatorios.includes(String(d.tipo||"").trim().toUpperCase())||!permitidos.has(String(d.mimeType||"").toLowerCase())||String(d.arquivoBase64||"").length>7*1024*1024)return resposta({sucesso:false,mensagem:"Confira os documentos do Atleta 2. Envie apenas PDF, JPG, PNG ou WEBP de até 5 MB."},400);}
+    for(const d of docs){const salvo=await uploadDocumentoInscricaoDrive(env,{...d,evento,nomeAtleta:nome,cpf},registro.registration_number);await env.DB.prepare("INSERT INTO registration_documents(id,registration_id,file_name,object_key,content_type) VALUES(?,?,?,?,?)").bind("RDOC-"+crypto.randomUUID().toUpperCase(),registro.id,String(d.tipo).toUpperCase()+" - "+String(d.nome||"documento"),"drive:"+salvo.fileId,String(d.mimeType||"application/octet-stream")).run();}
+    const pago=String(parceiro?.payment_status||"").toUpperCase()==="PAGO";
+    await env.DB.prepare("UPDATE registrations SET name=?,email=?,phone=?,birth_date=?,sex=?,state=?,city=?,pcd=?,team=?,payment_status=CASE WHEN ?=1 THEN 'PAGO' ELSE payment_status END,registration_status=CASE WHEN ?=1 THEN 'CONFIRMADO' ELSE 'PENDENTE' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND pair_id=?").bind(nome,email,telefone,nascimento,sexo,estado,cidade,pcd,equipe||null,pago?1:0,pago?1:0,registro.id,evento,registro.pair_id).run();
+    return resposta({sucesso:true,mensagem:pago?"Cadastro concluído. O pagamento da dupla já está confirmado.":"Cadastro concluído. Aguardando a confirmação do pagamento pelo Atleta 1.",dados:{cadastroCompleto:true,pagamento:pago?"PAGO":"PENDENTE",statusInscricao:pago?"CONFIRMADO":"PENDENTE"}});
+  }catch(e){console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",e?.message||String(e));return resposta({sucesso:false,mensagem:e?.message||"Não foi possível concluir o cadastro do Atleta 2."},500);}
+}
+
 async function consultarInscricaoPublica(request, env) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -3758,6 +3795,9 @@ export default {
 
       if (url.pathname === "/public/registration-lookup" && request.method === "POST") {
         return await consultarInscricaoPublica(request, env);
+      }
+      if (url.pathname === "/public/registration-complete" && request.method === "POST") {
+        return await completarCadastroAtletaDuplaPublico(request, env);
       }
 
       if (url.pathname === "/public/registration-status" && request.method === "POST") {
