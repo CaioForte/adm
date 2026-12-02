@@ -3127,6 +3127,18 @@ case "uploadAnexoInscricaoWorker": {
   return resposta_(true, uploadAnexoInscricaoViaWorker_(body));
 }
 
+case "listRegistrationFilesWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, listarAnexosInscricaoWorker_(body));
+}
+
+case "getRegistrationFileWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, obterAnexoInscricaoWorker_(body));
+}
+
 case "uploadAnexoPatrocinioWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
@@ -5078,6 +5090,69 @@ function validarInscricao_(token, id) {
 /* =====================================================
    GOOGLE DRIVE - UPLOAD
    ===================================================== */
+
+/*
+ * Recuperação de documentos de inscrição solicitada pelo Worker.
+ * O Worker já valida a sessão administrativa, o evento e o vínculo do
+ * fileId com a inscrição na tabela registration_documents do D1.
+ * Aqui confirmamos novamente que o arquivo está dentro da pasta exata
+ * da inscrição. Não exigimos CPF no nome: documentos legados podem ter
+ * nomenclaturas diferentes.
+ */
+function obterPastaInscricaoWorker_(numero, criar) {
+  const numeroSeguro = String(numero || "").trim();
+  if (!numeroSeguro) throw new Error("Número da inscrição não informado.");
+  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
+  const folderName = "INSCRICAO-" + numeroSeguro.padStart(3, "0");
+  const folders = root.getFoldersByName(folderName);
+  if (folders.hasNext()) return folders.next();
+  if (criar) return root.createFolder(folderName);
+  return null;
+}
+
+function listarAnexosInscricaoWorker_(body) {
+  const numero = String(body.numero || "").trim();
+  const folder = obterPastaInscricaoWorker_(numero, false);
+  if (!folder) return { arquivos: [] };
+  const files = folder.getFiles();
+  const arquivos = [];
+  while (files.hasNext()) {
+    const file = files.next();
+    arquivos.push({
+      fileId: file.getId(),
+      nome: file.getName(),
+      mimeType: file.getMimeType() || "application/octet-stream",
+      tamanho: file.getSize()
+    });
+  }
+  return { arquivos: arquivos };
+}
+
+function obterAnexoInscricaoWorker_(body) {
+  const numero = String(body.numero || "").trim();
+  const fileId = String(body.fileId || "").trim();
+  if (!fileId) throw new Error("Arquivo não informado.");
+  const folder = obterPastaInscricaoWorker_(numero, false);
+  if (!folder) throw new Error("Pasta da inscrição não encontrada.");
+  const files = folder.getFiles();
+  let arquivo = null;
+  while (files.hasNext()) {
+    const candidato = files.next();
+    if (candidato.getId() === fileId) {
+      arquivo = candidato;
+      break;
+    }
+  }
+  if (!arquivo) throw new Error("O arquivo não pertence à inscrição informada.");
+  const blob = arquivo.getBlob();
+  const bytes = blob.getBytes();
+  return {
+    nome: arquivo.getName(),
+    mimeType: blob.getContentType() || arquivo.getMimeType() || "application/octet-stream",
+    tamanho: bytes.length,
+    base64: Utilities.base64Encode(bytes)
+  };
+}
 
 function uploadAnexoInscricaoViaWorker_(body) {
   const evento = String(body.evento || "").trim().toUpperCase();
