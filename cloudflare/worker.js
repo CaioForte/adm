@@ -1343,8 +1343,22 @@ async function obterInscricoes(request, env) {
 
 
 
-    const inscricoes = (resultado.results || []).map(item => ({
-
+    const registrosEvento = resultado.results || [];
+    const inscricoes = registrosEvento.map(item => {
+      const grupo = item.pair_id ? registrosEvento.filter(x => x.pair_id === item.pair_id) : [item];
+      const principal = item.pair_id
+        ? (grupo.find(x => String(x.registration_number || "").endsWith("-1")) || grupo.find(x => Number(x.amount_cents || 0) > 0) || item)
+        : item;
+      const cadastroDuplaCompleto = Boolean(item.pair_id && grupo.length === 2 && grupo.every(x =>
+        x.email && x.phone && x.birth_date && x.sex && x.state && x.city
+      ));
+      const duplaCompleta = Boolean(item.pair_id && cadastroDuplaCompleto &&
+        grupo.every(x => String(x.payment_status || "").toUpperCase() === "PAGO"));
+      const situacaoPagamentoDupla = !item.pair_id ? "" :
+        String(principal.payment_status || "").toUpperCase() === "PAGO"
+          ? (duplaCompleta ? "PAGO TOTAL" : "PAGO - CADASTRO PENDENTE")
+          : "AGUARDANDO PAGAMENTO";
+      return ({
       id: item.id,
 
 
@@ -1367,8 +1381,9 @@ async function obterInscricoes(request, env) {
 
 
       pagamento: item.payment_status,
-
-      statusInscricao: item.registration_status,
+      pagamentoDupla: situacaoPagamentoDupla,
+      duplaCompleta,
+      statusInscricao: item.pair_id ? (duplaCompleta ? "Confirmado" : "Pendente") : item.registration_status,
 
 
 
@@ -1414,9 +1429,9 @@ async function obterInscricoes(request, env) {
 
       evento: item.event_id,
       sexo: item.sex || "",
-pairId: item.pair_id || ""
-
-    }));
+      pairId: item.pair_id || ""
+    });
+    });
 
 
 
