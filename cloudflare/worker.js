@@ -2687,6 +2687,10 @@ async function gerenciarCatalogo(request, env) {
     if(acao==="alterarStatusPercurso"){
       const id=String(body.id||"").trim(); if(!id) return resposta({sucesso:false,mensagem:"Percurso não informado."},400);
       const ativo=catalogoAtivo(body.ativo)?1:0;
+      if (!ativo) {
+        const vinculos = await env.DB.prepare("SELECT COUNT(*) AS total FROM categories WHERE event_id=? AND route_id=? AND active=1").bind(evento,id).first();
+        if (Number(vinculos?.total || 0) > 0) return resposta({sucesso:false,mensagem:"Este percurso está associado a categorias ativas. Altere primeiro o percurso dessas categorias para poder desativá-lo."},409);
+      }
       const atualizado=await env.DB.prepare("UPDATE routes SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(ativo,id,evento).run();
       if(!atualizado.meta?.changes) return resposta({sucesso:false,mensagem:"Percurso não encontrado para o evento selecionado."},404);
       return resposta({sucesso:true,dados:{atualizado:true,id,ativo:ativo===1,evento}});
