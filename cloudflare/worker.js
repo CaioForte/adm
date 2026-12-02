@@ -2837,8 +2837,12 @@ async function gerenciarCatalogo(request, env) {
       if (!nome) return resposta({ sucesso: false, mensagem: "Informe o nome do lote." }, 400);
       if (!inicio || !fim) return resposta({ sucesso: false, mensagem: "Informe a vigência do lote." }, 400);
       if (inicio > fim) return resposta({ sucesso: false, mensagem: "A data inicial não pode ser maior que a data final." }, 400);
-      if (!Number.isFinite(valorGeral) || valorGeral <= 0 || !Number.isFinite(valorLocal) || valorLocal <= 0 || !Number.isFinite(valorDupla) || valorDupla <= 0) {
-        return resposta({ sucesso: false, mensagem: "Informe valores padrão válidos para categorias sem percurso." }, 400);
+      if (!Number.isFinite(valorGeral) || valorGeral < 0 || !Number.isFinite(valorLocal) || valorLocal < 0 || !Number.isFinite(valorDupla) || valorDupla < 0) {
+        return resposta({ sucesso: false, mensagem: "Os valores padrão não podem ser negativos." }, 400);
+      }
+      const categoriasSemPercurso = await env.DB.prepare("SELECT COUNT(*) AS total FROM categories WHERE event_id=? AND active=1 AND (route_id IS NULL OR route_id='')").bind(evento).first();
+      if (Number(categoriasSemPercurso?.total || 0) > 0 && (valorGeral <= 0 || valorLocal <= 0 || valorDupla <= 0)) {
+        return resposta({ sucesso:false,mensagem:"Informe os valores padrão para as categorias ativas que ainda não possuem percurso associado." },400);
       }
       const rotasResult = await env.DB.prepare("SELECT id FROM routes WHERE event_id=? AND active=1").bind(evento).all();
       const rotasAtivas = rotasResult.results || [];
