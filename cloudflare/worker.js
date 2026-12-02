@@ -3524,69 +3524,36 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
 
 async function consultarInscricaoPublica(request, env) {
   try {
-    const body = await request.json().catch(() => ({}));
-    const evento = String(body.evento || "").trim().toUpperCase();
-    const cpf = String(body.cpf || "").replace(/\D/g, "");
-
-    if (!evento || evento.length > 100) {
-      return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
+    const body=await request.json().catch(()=>({}));
+    const evento=String(body.evento||"").trim().toUpperCase(),cpf=String(body.cpf||"").replace(/\D/g,"");
+    if(!evento||evento.length>100)return resposta({sucesso:false,mensagem:"Evento inválido."},400);
+    if(!/^\d{11}$/.test(cpf)||!validarCpfWorker(cpf))return resposta({sucesso:false,mensagem:"Informe um CPF válido com 11 números."},400);
+    const eventoPeriodo=await env.DB.prepare("SELECT start_date,registration_end_date FROM events WHERE id=? LIMIT 1").bind(evento).first();
+    const periodo=obterPeriodoInscricoes(eventoPeriodo);
+    const atleta=await env.DB.prepare("SELECT id,registration_number,plate_number,name,email,phone,birth_date,sex,state,city,pcd,team,category_name,payment_status,registration_status,amount_cents,pair_id,checkout_url FROM registrations WHERE event_id=? AND cpf_normalized=? LIMIT 1").bind(evento,cpf).first();
+    if(!atleta)return resposta({sucesso:false,mensagem:"Não encontramos uma inscrição para este CPF neste evento."},404);
+    let registros=[atleta];
+    if(atleta.pair_id){
+      const dupla=await env.DB.prepare("SELECT id,registration_number,plate_number,name,email,phone,birth_date,sex,state,city,pcd,team,category_name,payment_status,registration_status,amount_cents,pair_id,checkout_url FROM registrations WHERE event_id=? AND pair_id=? ORDER BY registration_number").bind(evento,atleta.pair_id).all();
+      if(dupla.results?.length)registros=dupla.results;
     }
-    if (!/^\d{11}$/.test(cpf)) {
-      return resposta({ sucesso: false, mensagem: "Informe um CPF válido com 11 números." }, 400);
-    }
-
-    const eventoPeriodo = await env.DB.prepare("SELECT start_date, registration_end_date FROM events WHERE id=? LIMIT 1").bind(evento).first();
-    const periodo = obterPeriodoInscricoes(eventoPeriodo);
-    const atleta = await env.DB.prepare(`
-      SELECT id, registration_number, plate_number, name, category_name,
-             payment_status, registration_status, pair_id, checkout_url
-      FROM registrations
-      WHERE event_id = ? AND cpf_normalized = ?
-      LIMIT 1
-    `).bind(evento, cpf).first();
-
-    if (!atleta) {
-      return resposta({
-        sucesso: false,
-        mensagem: "Não encontramos uma inscrição para este CPF neste evento."
-      }, 404);
-    }
-
-    let registros = [atleta];
-    if (atleta.pair_id) {
-      const dupla = await env.DB.prepare(`
-        SELECT id, registration_number, plate_number, name, category_name,
-               payment_status, registration_status, pair_id
-        FROM registrations
-        WHERE event_id = ? AND pair_id = ?
-        ORDER BY registration_number
-      `).bind(evento, atleta.pair_id).all();
-      if (dupla.results?.length) registros = dupla.results;
-    }
-
-    return resposta({
-      sucesso: true,
-      dados: {
-        dupla: Boolean(atleta.pair_id),
-        categoria: atleta.category_name || "",
-        pagamento: atleta.payment_status || "",
-        statusInscricao: atleta.registration_status || "",
-        checkoutUrl: periodo.aberto && String(atleta.checkout_url || "").startsWith("https://checkout.infinitepay.io/") ? atleta.checkout_url : "",
-        periodoInscricaoAberto: periodo.aberto,
-        inscricoesEncerradas: periodo.encerrado,
-        atletas: registros.map(item => ({
-          nome: item.name || "",
-          numeroInscricao: item.registration_number || "",
-          numeroPlaca: item.plate_number == null ? "" : String(item.plate_number),
-          pagamento: item.payment_status || "",
-          statusInscricao: item.registration_status || ""
-        }))
-      }
-    });
-  } catch (erro) {
-    console.error("ERRO NA CONSULTA PÚBLICA:", erro?.message || String(erro));
-    return resposta({ sucesso: false, mensagem: "Não foi possível consultar a inscrição. Tente novamente." }, 500);
-  }
+    const principal=atleta.pair_id?(registros.find(x=>String(x.registration_number||"").endsWith("-1"))||registros.find(x=>Number(x.amount_cents||0)>0)||atleta):atleta;
+    const cadastroCompleto=Boolean(atleta.email&&atleta.phone&&atleta.birth_date&&atleta.sex&&atleta.state&&atleta.city);
+    const isAtleta2=Boolean(atleta.pair_id&&String(atleta.registration_number||"").endsWith("-2"));
+    const categoria=await env.DB.prepare("SELECT required_documents,is_local FROM categories WHERE event_id=? AND lower(name)=lower(?) LIMIT 1").bind(evento,atleta.category_name).first();
+    const docs=documentosCategoria(categoria?.required_documents);
+    if(Number(categoria?.is_local)===1&&!docs.includes("COMPROVANTE_RESIDENCIA"))docs.push("COMPROVANTE_RESIDENCIA");
+    return resposta({sucesso:true,dados:{
+      dupla:Boolean(atleta.pair_id),categoria:atleta.category_name||"",pagamento:principal.payment_status||"",
+      statusInscricao:atleta.registration_status||"",
+      checkoutUrl:periodo.aberto&&String(principal.checkout_url||"").startsWith("https://checkout.infinitepay.io/")?principal.checkout_url:"",
+      periodoInscricaoAberto:periodo.aberto,inscricoesEncerradas:periodo.encerrado,
+      atletaConsultadoId:atleta.id,atletaConsultadoNumero:atleta.registration_number,isAtleta2,cadastroCompleto,
+      precisaCompletarCadastro:isAtleta2&&!cadastroCompleto,pagamentoAtleta1:principal.payment_status||"",
+      documentosObrigatorios:docs,
+      atletas:registros.map(item=>({nome:item.name||"",numeroInscricao:item.registration_number||"",numeroPlaca:item.plate_number==null?"":String(item.plate_number),pagamento:item.payment_status||"",statusInscricao:item.registration_status||""}))
+    }});
+  }catch(erro){console.error("ERRO NA CONSULTA PÚBLICA:",erro?.message||String(erro));return resposta({sucesso:false,mensagem:"Não foi possível consultar a inscrição. Tente novamente."},500);}
 }
 
 
