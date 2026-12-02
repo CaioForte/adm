@@ -3398,6 +3398,7 @@ async function carregarConfiguracoes_() {
 
     preencherSelectCategorias_("newCategoria");
     preencherSelectCategorias_("editCategoria");
+    preencherSelectPercursosCategoria_();
     atualizarValorCadastroAdmin_();
     //atualizarValorPorCategoria_("newCategoria", "newValor");
     renderCategoriasConfig_();
@@ -3407,6 +3408,19 @@ async function carregarConfiguracoes_() {
     console.warn("Não foi possível carregar categorias/lotes", e);
     notificar("error", "ERRO NAS CONFIGURAÇÕES", e.message || "Não foi possível carregar os cadastros.");
   }
+}
+
+function preencherSelectPercursosCategoria_(selecionada = "") {
+  const select = document.getElementById("categoryRouteId");
+  if (!select) return;
+  const atual = selecionada || select.value || "";
+  select.innerHTML = '<option value="">Sem percurso associado</option>' +
+    percursosConfig.filter(p => p.ativo).map(p =>
+      '<option value="' + esc(p.id) + '">' + esc(p.nome) +
+      (p.distanciaKm ? ' — ' + Number(p.distanciaKm).toLocaleString("pt-BR") + ' km' : '') +
+      '</option>'
+    ).join("");
+  if (Array.from(select.options).some(o => o.value === atual)) select.value = atual;
 }
 
 function renderCategoryFilter_() {
@@ -3465,6 +3479,7 @@ function renderCategoriasConfig_() {
             </span>
 
             ${c.local ? '<span class="category-documents-summary"><b>Categoria local — exclusiva para residentes</b></span>' : ''}
+            ${c.percursoId ? '<span class="category-documents-summary">Percurso: ' + esc(percursosConfig.find(p => p.id === c.percursoId)?.nome || 'Percurso associado') + '</span>' : '<span class="category-documents-summary">Sem percurso associado</span>'}
             <span class="category-documents-summary">
               ${c.documentosObrigatorios.length
                 ? `Documentos: ${c.documentosObrigatorios.map(rotuloDocumentoCategoria_).map(esc).join(", ")}`
@@ -4242,6 +4257,7 @@ document.getElementById("addCategoryBtn")?.addEventListener("click", () => {
   const composicao = document.getElementById("categoryComposition");
   if (tipo) tipo.value = "INDIVIDUAL";
   if (composicao) composicao.value = "LIVRE";
+  preencherSelectPercursosCategoria_("");
   atualizarOpcoesComposicaoCategoria_();
   const categoriaLocal = document.getElementById("categoryLocal");
   if (categoriaLocal) categoriaLocal.checked = false;
@@ -4289,6 +4305,7 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
   const documentosObrigatorios = documentosCategoriaSelecionados_();
   const tipoParticipacao = document.getElementById("categoryType")?.value || "INDIVIDUAL";
   const composicao = document.getElementById("categoryComposition")?.value || "LIVRE";
+  const percursoId = document.getElementById("categoryRouteId")?.value || "";
 
   if (!nome) {
 
@@ -4379,6 +4396,7 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
     local: categoriaLocal,
     tipoParticipacao,
     composicao,
+    percursoId,
     evento: EVENTO_ATUAL
   }
       );
@@ -4418,6 +4436,7 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
     local: categoriaLocal,
     tipoParticipacao,
     composicao,
+    percursoId,
     evento: EVENTO_ATUAL
   }
 );
@@ -4550,6 +4569,7 @@ function abrirEdicaoCategoria_(id) {
   if (tipo) tipo.value = categoria.tipoParticipacao || "INDIVIDUAL";
   atualizarOpcoesComposicaoCategoria_();
   if (composicao) composicao.value = categoria.composicao || "LIVRE";
+  preencherSelectPercursosCategoria_(categoria.percursoId || "");
   sincronizarComprovanteCategoriaLocal_();
 
 
