@@ -1972,6 +1972,7 @@ async function cadastrarInscricaoD1(request, env) {
           email: atletas[0].email,
           telefone: atletas[0].telefone,
           valor: valorCentavos / 100,
+          validUntil: eventoExiste.registration_end_date ? new Date(instanteDataHoraEvento(eventoExiste.registration_end_date, true)).toISOString() : "",
           categoria: categoria.name
         });
 
@@ -2058,6 +2059,10 @@ async function cadastrarInscricaoD1(request, env) {
 
 async function criarCheckoutInfinitePayWorker(env, dados) {
   const handle = env.INFINITEPAY_HANDLE || "caioforte";
+  const apiKey = String(env.INFINITEPAY_API_KEY || "").trim();
+  if (dados.validUntil && !apiKey) {
+    throw new Error("Configure a API Key da InfinitePay no segredo INFINITEPAY_API_KEY do Worker para que o link expire no encerramento das inscrições.");
+  }
   const numeroBase = String(dados.numero).split("-")[0];
   const orderNsu = `${dados.evento}-${String(numeroBase).padStart(6, "0")}`;
   const isTrail = dados.evento.startsWith("TRAIL");
@@ -2092,11 +2097,14 @@ async function criarCheckoutInfinitePayWorker(env, dados) {
     order_nsu: orderNsu,
     items: [{ quantity: 1, price: Math.round(Number(dados.valor) * 100), description: `Inscrição ${nomeEvento} - ${dados.evento}` }],
     ...(Object.keys(customer).length ? { customer } : {}),
+    ...(dados.validUntil ? { options: { valid_until: dados.validUntil, single_payment: true } } : {}),
     webhook_url: `${new URL(env.WORKER_PUBLIC_URL || "https://itaitinga-mtb-api.caio-ti.workers.dev").origin}/webhooks/infinitepay`,
     redirect_url: `${redirectBase}?inscricao=${encodeURIComponent(dados.numero)}&ref=${encodeURIComponent(dados.ref || "")}`
   };
   const resp = await fetch("https://api.checkout.infinitepay.io/links", {
-    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
+    method:"POST",
+    headers:{"Content-Type":"application/json", ...(apiKey ? {"X-Api-Key":apiKey} : {})},
+    body:JSON.stringify(payload)
   });
   const raw = await resp.text();
   let result; try { result = JSON.parse(raw); } catch (_) { throw new Error("Resposta inválida da InfinitePay."); }
@@ -2209,7 +2217,8 @@ async function gerarCheckoutInscricao(request, env) {
       nome: principal.name,
       email: principal.email,
       telefone: principal.phone,
-      valor: Number(principal.amount_cents) / 100
+      valor: Number(principal.amount_cents) / 100,
+      validUntil: eventoPeriodo.registration_end_date ? new Date(instanteDataHoraEvento(eventoPeriodo.registration_end_date, true)).toISOString() : ""
     });
 
     if (item.pair_id) {
