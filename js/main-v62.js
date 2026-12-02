@@ -6353,6 +6353,7 @@ fileUpload?.addEventListener(
         await apiGet(
           "inscricao",
           {
+      evento: EVENTO_ATUAL,
             token: s.token,
             id
           }
@@ -6446,12 +6447,14 @@ async function abrirAlteracaoPagamento() {
       }
 
       await apiPost('alterarPagamento', {
+        evento: EVENTO_ATUAL,
         token: s.token,
         id,
         pagamento: novoPagamento
       });
 
-      const refreshed = await apiGet('inscricao', { token: s.token, id });
+      const refreshed = await apiGet('inscricao', {
+      evento: EVENTO_ATUAL, token: s.token, id });
       inscricaoAtual = refreshed;
       preencherDetalhes(refreshed);
 
@@ -6527,7 +6530,8 @@ async function abrirAlteracaoStatusDetalhes() {
 
     // O backend pode retornar apenas o resultado da alteração;
     // por isso recarregamos a inscrição para manter todos os dados corretos.
-    const refreshed = await apiGet('inscricao', { token: s.token, id });
+    const refreshed = await apiGet('inscricao', {
+      evento: EVENTO_ATUAL, token: s.token, id });
     inscricaoAtual = refreshed;
     preencherDetalhes(refreshed);
 
@@ -7277,26 +7281,38 @@ async function enviarComprovantePeloPagamento_(file, id, overlay) {
 
   try {
     const base64 = await bytesToBase64(file);
-    await apiPost('uploadArquivo', {
-      token: s.token,
-      id,
-      nome: file.name,
-      mimeType: file.type || 'application/octet-stream',
-      arquivoBase64: base64
+    const uploadResponse = await fetch(`${WORKER_API_URL}/admin/registration-file`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'upload',
+        token: s.token,
+        evento: EVENTO_ATUAL,
+        id,
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        fileBase64: base64
+      })
     });
+    const uploadResult = await uploadResponse.json();
+    if (!uploadResponse.ok || !uploadResult.sucesso) {
+      throw new Error(uploadResult.mensagem || 'Não foi possível enviar o comprovante.');
+    }
 
-    // Regra: comprovante enviado => pagamento Pago.
+    // Regra: comprovante enviado => pagamento Pago.    // Regra: comprovante enviado => pagamento Pago.
     // Fazemos a atualização também pelo endpoint de pagamento para
     // garantir o comportamento mesmo quando o Web App ainda estiver
     // usando uma versão anterior do backend. O backend novo valida
     // novamente que existe comprovante antes de aceitar Pago.
     await apiPost('alterarPagamento', {
+        evento: EVENTO_ATUAL,
       token: s.token,
       id,
       pagamento: 'Pago'
     });
 
-    const refreshed = await apiGet('inscricao', { token: s.token, id });
+    const refreshed = await apiGet('inscricao', {
+      evento: EVENTO_ATUAL, token: s.token, id });
     inscricaoAtual = refreshed;
     preencherDetalhes(refreshed);
 
@@ -7518,6 +7534,7 @@ async function alterarPagamentoDireto(id) {
 
       try {
         await apiPost("alterarPagamento", {
+        evento: EVENTO_ATUAL,
           token: s.token,
           id,
           pagamento: novoPagamento
