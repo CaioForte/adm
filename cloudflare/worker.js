@@ -1980,11 +1980,11 @@ async function cadastrarInscricaoD1(request, env) {
           await env.DB.prepare(`
             UPDATE registrations
             SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP
-            WHERE pair_id=? AND event_id=?
+            WHERE id=? AND event_id=?
           `).bind(
             checkout.order_nsu,
             checkout.url,
-            pairId,
+            registros[0].id,
             evento
           ).run();
         } else {
@@ -2225,12 +2225,12 @@ async function gerarCheckoutInscricao(request, env) {
       await env.DB.prepare(`
         UPDATE registrations
         SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP
-        WHERE event_id=? AND pair_id=?
+        WHERE id=? AND event_id=?
       `).bind(
         checkout.order_nsu,
         checkout.url,
-        evento,
-        item.pair_id
+        principal.id,
+        evento
       ).run();
     } else {
       await env.DB.prepare(`
@@ -2315,8 +2315,20 @@ async function processarWebhookInfinitePayWorker(request, env) {
     SET payment_status='PAGO', registration_status='CONFIRMADO',
         payment_method=?, transaction_nsu=?, payment_proof_key=?,
         payment_date=COALESCE(payment_date, CURRENT_TIMESTAMP), updated_at=CURRENT_TIMESTAMP
-    WHERE event_id=? AND order_nsu=?
-  `).bind(metodo, transactionNsu, String(body.receipt_url || ""), item.event_id, orderNsu).run();
+    WHERE id=? AND event_id=? AND order_nsu=?
+  `).bind(metodo, transactionNsu, String(body.receipt_url || ""), item.id, item.event_id, orderNsu).run();
+
+  if (item.pair_id) {
+    await env.DB.prepare(`
+      UPDATE registrations
+      SET payment_status='PAGO',
+          registration_status=CASE WHEN email IS NOT NULL AND trim(email)<>'' AND birth_date IS NOT NULL
+            AND sex IS NOT NULL AND phone IS NOT NULL AND state IS NOT NULL AND city IS NOT NULL
+            THEN 'CONFIRMADO' ELSE 'PENDENTE' END,
+          updated_at=CURRENT_TIMESTAMP
+      WHERE event_id=? AND pair_id=? AND id<>?
+    `).bind(item.event_id, item.pair_id, item.id).run();
+  }
 
   // Mantém a proteção contra notificações duplicadas.
   try {
