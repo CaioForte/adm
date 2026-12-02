@@ -422,7 +422,8 @@ async function apiPost(
 
   const catalogActions = [
     "criarCategoria", "editarCategoria", "excluirCategoria", "alterarStatusCategoria",
-    "criarLote", "editarLote", "excluirLote", "alterarStatusLote"
+    "criarLote", "editarLote", "excluirLote", "alterarStatusLote",
+    "criarPercurso", "editarPercurso", "alterarStatusPercurso"
   ];
   if (catalogActions.includes(action)) {
     const r = await fetch(`${WORKER_API_URL}/admin/catalog`, {
