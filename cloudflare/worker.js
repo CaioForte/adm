@@ -2642,6 +2642,84 @@ async function obterArquivoDocumentoInscricao(request, env) {
   } catch(error){ console.error("ERRO AO OBTER DOCUMENTO DA INSCRIÇÃO:",error?.message||String(error)); return resposta({sucesso:false,mensagem:"Falha ao carregar o documento do Google Drive."},502); }
 }
 
+
+async function chamarGasPercurso(env, payload) {
+  if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) throw new Error("Integração segura com Google Drive não configurada no Worker.");
+  const upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({...payload,internalSecret:env.GAS_UPLOAD_SECRET}),redirect:"follow"});
+  const raw=await upstream.text(); let result;
+  try { result=JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida."); }
+  if(!upstream.ok||!result.sucesso) throw new Error(result.mensagem||"Não foi possível concluir a operação no Google Drive.");
+  return result.dados||{};
+}
+
+async function gerenciarArquivoGpxPercurso(request, env) {
+  const body=await request.json().catch(()=>({}));
+  const admin=await validarSessao(body.token,env);
+  if(!admin) return resposta({sucesso:false,mensagem:"Sessão inválida ou expirada."},401);
+  const evento=String(body.evento||"").trim().toUpperCase(), routeId=String(body.routeId||"").trim();
+  const action=String(body.action||"upload").trim().toLowerCase();
+  if(!evento||!routeId) return resposta({sucesso:false,mensagem:"Evento e percurso são obrigatórios."},400);
+  if(!(await acessoEventoPermitido(admin,evento,env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento."},403);
+  const route=await env.DB.prepare("SELECT id,event_id,name,gpx_object_key,gpx_file_name FROM routes WHERE id=? AND event_id=? LIMIT 1").bind(routeId,evento).first();
+  if(!route) return resposta({sucesso:false,mensagem:"Percurso não encontrado para o evento selecionado."},404);
+  try {
+    if(action==="remove"||action==="remover"){
+      const oldRef=String(route.gpx_object_key||"");
+      await env.DB.prepare("UPDATE routes SET gpx_object_key=NULL,gpx_file_name=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(routeId,evento).run();
+      if(oldRef.startsWith("drive:")) {
+        try { await chamarGasPercurso(env,{action:"deleteRouteGpxWorker",fileId:oldRef.slice(6),eventId:evento,routeId}); }
+        catch(err){ console.error("Não foi possível remover o GPX antigo do Drive:",err?.message||String(err)); }
+      }
+      return resposta({sucesso:true,mensagem:"Arquivo GPX removido do percurso.",dados:{routeId}});
+    }
+    if(action!=="upload"&&action!=="replace") return resposta({sucesso:false,mensagem:"Ação de arquivo GPX inválida."},400);
+    const fileName=String(body.fileName||"").trim(), base64=String(body.fileBase64||"").trim();
+    if(!/\.gpx$/i.test(fileName)||fileName.length>180) return resposta({sucesso:false,mensagem:"Selecione um arquivo com extensão .gpx."},400);
+    if(!base64||base64.length>7*1024*1024||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return resposta({sucesso:false,mensagem:"Arquivo vazio, inválido ou maior que 5 MB."},400);
+    let binary; try{binary=atob(base64);}catch(_){return resposta({sucesso:false,mensagem:"O conteúdo Base64 do arquivo é inválido."},400);}
+    if(!binary.length||binary.length>5*1024*1024) return resposta({sucesso:false,mensagem:"O arquivo GPX deve ter no máximo 5 MB."},400);
+    let xml; try{xml=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));}catch(_){return resposta({sucesso:false,mensagem:"O GPX precisa estar codificado em UTF-8."},400);}
+    if(/<!DOCTYPE|<!ENTITY/i.test(xml)||!/<(?:[\w.-]+:)?gpx\b/i.test(xml)||!/<\/(?:[\w.-]+:)?gpx\s*>/i.test(xml)) return resposta({sucesso:false,mensagem:"O arquivo não parece ser um GPX/XML válido."},400);
+    const uploaded=await chamarGasPercurso(env,{action:"uploadRouteGpxWorker",eventId:evento,routeId,fileName,mimeType:"application/gpx+xml",fileBase64:base64});
+    if(!uploaded.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
+    const oldRef=String(route.gpx_object_key||"");
+    await env.DB.prepare("UPDATE routes SET gpx_object_key=?,gpx_file_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind("drive:"+uploaded.fileId,String(uploaded.nome||fileName),routeId,evento).run();
+    if(oldRef.startsWith("drive:")&&oldRef.slice(6)!==uploaded.fileId){
+      try{await chamarGasPercurso(env,{action:"deleteRouteGpxWorker",fileId:oldRef.slice(6),eventId:evento,routeId});}
+      catch(err){console.error("GPX anterior permaneceu no Drive após substituição:",err?.message||String(err));}
+    }
+    return resposta({sucesso:true,mensagem:"Arquivo GPX enviado com sucesso.",dados:{routeId,nomeArquivo:uploaded.nome||fileName}});
+  }catch(error){
+    console.error("ERRO AO GERENCIAR GPX DO PERCURSO:",error?.message||String(error));
+    return resposta({sucesso:false,mensagem:error?.message||"Não foi possível salvar o arquivo GPX."},502);
+  }
+}
+
+async function baixarGpxPercurso(request, env) {
+  const url=new URL(request.url), evento=String(url.searchParams.get("evento")||"").trim().toUpperCase();
+  const routeId=decodeURIComponent(url.pathname.split("/")[3]||"").trim();
+  if(!evento||!routeId) return resposta({sucesso:false,mensagem:"Evento ou percurso não informado."},400);
+  const route=await env.DB.prepare("SELECT r.id,r.event_id,r.name,r.gpx_object_key,r.gpx_file_name FROM routes r INNER JOIN events e ON e.id=r.event_id WHERE r.id=? AND r.event_id=? AND r.active=1 AND e.active=1 LIMIT 1").bind(routeId,evento).first();
+  if(!route||!String(route.gpx_object_key||"").startsWith("drive:")) return resposta({sucesso:false,mensagem:"Arquivo GPX não encontrado para este percurso."},404);
+  try{
+    const dados=await chamarGasPercurso(env,{action:"getRouteGpxWorker",fileId:String(route.gpx_object_key).slice(6),eventId:evento,routeId});
+    if(!dados.base64) return resposta({sucesso:false,mensagem:"O arquivo GPX não foi localizado no Google Drive."},404);
+    const binary=atob(dados.base64),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    const nome=String(dados.nome||route.gpx_file_name||"percurso.gpx").replace(/[\r\n"\\]/g,"_");
+    const headers=new Headers(CORS_HEADERS);
+    headers.set("Content-Type","application/gpx+xml; charset=utf-8");
+    headers.set("Content-Length",String(bytes.length));
+    headers.set("Content-Disposition",'attachment; filename="'+nome+'"; filename*=UTF-8\\'\\''+encodeURIComponent(nome));
+    headers.set("Cache-Control","private, no-store, max-age=0");
+    headers.set("X-Content-Type-Options","nosniff");
+    return new Response(bytes,{status:200,headers});
+  }catch(error){
+    console.error("ERRO AO BAIXAR GPX:",error?.message||String(error));
+    return resposta({sucesso:false,mensagem:"Não foi possível disponibilizar o arquivo GPX."},502);
+  }
+}
+
 async function gerenciarCatalogo(request, env) {
   const body = await request.json();
   const admin = await validarSessao(body.token, env);
@@ -3349,8 +3427,8 @@ export default {
         if(!evento||evento.length>100) return resposta({sucesso:false,mensagem:"Evento inválido."},400);
         const existe=await env.DB.prepare("SELECT id FROM events WHERE id=? AND active=1 LIMIT 1").bind(evento).first();
         if(!existe) return resposta({sucesso:false,mensagem:"Evento não encontrado ou inativo."},404);
-        const result=await env.DB.prepare("SELECT r.id,r.name,r.distance_km,r.elevation_m,r.description,r.map_url,r.image_url,r.gpx_file_name,GROUP_CONCAT(c.name, ', ') AS categories FROM routes r LEFT JOIN categories c ON c.route_id=r.id AND c.event_id=r.event_id AND c.active=1 WHERE r.event_id=? AND r.active=1 GROUP BY r.id ORDER BY r.sort_order,r.name COLLATE NOCASE").bind(evento).all();
-        const percursos=(result.results||[]).map(r=>({id:r.id,nome:r.name,distanciaKm:r.distance_km==null?null:Number(r.distance_km),altimetriaM:r.elevation_m==null?null:Number(r.elevation_m),descricao:r.description||"",mapaUrl:r.map_url||"",imagemUrl:r.image_url||"",nomeArquivoGpx:r.gpx_file_name||"",categorias:r.categories||"",possuiGpx:Boolean(r.gpx_file_name)}));
+        const result=await env.DB.prepare("SELECT r.id,r.name,r.distance_km,r.elevation_m,r.description,r.map_url,r.image_url,r.gpx_object_key,r.gpx_file_name,GROUP_CONCAT(c.name, ', ') AS categories FROM routes r LEFT JOIN categories c ON c.route_id=r.id AND c.event_id=r.event_id AND c.active=1 WHERE r.event_id=? AND r.active=1 GROUP BY r.id ORDER BY r.sort_order,r.name COLLATE NOCASE").bind(evento).all();
+        const percursos=(result.results||[]).map(r=>({id:r.id,nome:r.name,distanciaKm:r.distance_km==null?null:Number(r.distance_km),altimetriaM:r.elevation_m==null?null:Number(r.elevation_m),descricao:r.description||"",mapaUrl:r.map_url||"",imagemUrl:r.image_url||"",nomeArquivoGpx:r.gpx_file_name||"",categorias:r.categories||"",possuiGpx:Boolean(r.gpx_object_key)}));
         return resposta({sucesso:true,dados:{evento,percursos}});
       }
       if (url.pathname === "/public/categories" && request.method === "GET") {
@@ -3553,6 +3631,12 @@ export default {
         return await processarWebhookInfinitePayWorker(request, env);
       }
 
+      if (url.pathname === "/admin/routes/gpx" && request.method === "POST") {
+        return await gerenciarArquivoGpxPercurso(request, env);
+      }
+      if (url.pathname.startsWith("/public/routes/") && url.pathname.endsWith("/gpx") && request.method === "GET") {
+        return await baixarGpxPercurso(request, env);
+      }
       if (url.pathname === "/admin/catalog" && request.method === "POST") {
         const acessoNegado = await validarAcessoEventoRequisicao(request, env);
         if (acessoNegado) return acessoNegado;
