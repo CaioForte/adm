@@ -3114,6 +3114,7 @@ let lotesConfig = [];
 let percursosConfig = [];
 
 let loteEditandoId = null;
+let percursoEditandoId = null;
 
 
 function normalizarCategorias_(valor) {
@@ -3393,6 +3394,8 @@ async function carregarConfiguracoes_() {
     lotesConfig = normalizarLotes_(lotes?.lotes);
     percursosConfig = (percursos?.percursos || []).map(p => ({
       id:String(p.id || ""), nome:String(p.nome || ""), distanciaKm:Number(p.distanciaKm || 0),
+      altimetriaM:Number(p.altimetriaM || 0), descricao:String(p.descricao || ""),
+      mapaUrl:String(p.mapaUrl || ""), imagemUrl:String(p.imagemUrl || ""), ordem:Number(p.ordem || 0),
       ativo:p.ativo === true || Number(p.ativo) === 1
     }));
 
@@ -3403,12 +3406,110 @@ async function carregarConfiguracoes_() {
     //atualizarValorPorCategoria_("newCategoria", "newValor");
     renderCategoriasConfig_();
     renderLotesConfig_();
+    renderPercursosConfig_();
+    preencherSelectPercursosCategoria_();
     renderCategoryFilter_();
   } catch (e) {
     console.warn("Não foi possível carregar categorias/lotes", e);
     notificar("error", "ERRO NAS CONFIGURAÇÕES", e.message || "Não foi possível carregar os cadastros.");
   }
 }
+
+function renderPercursosConfig_() {
+  const box = document.getElementById("routesList");
+  const empty = document.getElementById("routesEmpty");
+  if (!box || !empty) return;
+  empty.hidden = percursosConfig.length > 0;
+  box.innerHTML = percursosConfig.map(p => `
+    <div class="management-row ${p.ativo ? "is-active" : "is-inactive"}" data-id="${esc(p.id)}">
+      <div class="management-main">
+        <small>PERCURSO</small><b>${esc(p.nome)}</b>
+        <span>${p.distanciaKm ? Number(p.distanciaKm).toLocaleString("pt-BR") + " km" : "Distância não informada"} ${p.altimetriaM ? " • " + Number(p.altimetriaM).toLocaleString("pt-BR") + " m+" : ""}</span>
+        ${p.mapaUrl ? '<span><a href="' + esc(p.mapaUrl) + '" target="_blank" rel="noopener">Abrir mapa</a></span>' : ""}
+      </div>
+      <span class="status-badge ${p.ativo ? "status-active" : "status-inactive"}">${p.ativo ? "ATIVO" : "INATIVO"}</span>
+      <div class="management-actions">
+        <button type="button" class="management-edit route-edit" data-id="${esc(p.id)}">EDITAR</button>
+        <button type="button" class="management-toggle route-toggle" data-id="${esc(p.id)}" data-active="${p.ativo}">${p.ativo ? "DESATIVAR" : "ATIVAR"}</button>
+      </div>
+    </div>`).join("");
+}
+
+function abrirEdicaoPercurso_(id) {
+  const p = percursosConfig.find(x => String(x.id) === String(id));
+  if (!p) return notificar("error", "PERCURSO NÃO ENCONTRADO", "Não foi possível localizar o percurso.");
+  percursoEditandoId = p.id;
+  document.getElementById("routeModalTitle").textContent = "Editar percurso";
+  document.getElementById("routeNome").value = p.nome || "";
+  document.getElementById("routeDistancia").value = p.distanciaKm || "";
+  document.getElementById("routeAltimetria").value = p.altimetriaM || "";
+  document.getElementById("routeMapaUrl").value = p.mapaUrl || "";
+  document.getElementById("routeImagemUrl").value = p.imagemUrl || "";
+  document.getElementById("routeDescricao").value = p.descricao || "";
+  document.getElementById("routeOrdem").value = p.ordem || 0;
+  document.getElementById("saveRoute").textContent = "SALVAR ALTERAÇÕES";
+  limparErroConfig_("routeError");
+  abrirModal_("routeModal");
+}
+
+document.getElementById("addRouteBtn")?.addEventListener("click", () => {
+  percursoEditandoId = null;
+  document.getElementById("routeForm")?.reset();
+  document.getElementById("routeModalTitle").textContent = "Novo percurso";
+  document.getElementById("routeOrdem").value = "0";
+  document.getElementById("saveRoute").textContent = "CADASTRAR PERCURSO";
+  limparErroConfig_("routeError");
+  abrirModal_("routeModal");
+});
+document.getElementById("closeRouteModal")?.addEventListener("click", () => fecharModal_("routeModal"));
+document.getElementById("cancelRoute")?.addEventListener("click", () => fecharModal_("routeModal"));
+document.getElementById("routesList")?.addEventListener("click", async e => {
+  const edit = e.target.closest(".route-edit");
+  if (edit) return abrirEdicaoPercurso_(edit.dataset.id);
+  const toggle = e.target.closest(".route-toggle");
+  if (!toggle) return;
+  const s = getSession();
+  if (!s?.token) return showLogin();
+  try {
+    await apiPost("alterarStatusPercurso", {
+      token:s.token, evento:EVENTO_ATUAL, id:toggle.dataset.id, ativo:toggle.dataset.active !== "true"
+    });
+    await carregarConfiguracoes_();
+    notificar("success","PERCURSO ATUALIZADO","O status do percurso foi alterado.");
+  } catch(err) {
+    notificar("error","NÃO FOI POSSÍVEL ALTERAR",err.message || "Tente novamente.");
+  }
+});
+document.getElementById("routeForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  const s = getSession();
+  if (!s?.token) return showLogin();
+  const nome = document.getElementById("routeNome").value.trim();
+  if (!nome) return mostrarErroConfig_("routeError","Informe o nome do percurso.");
+  const btn = document.getElementById("saveRoute");
+  btn.disabled = true;
+  btn.textContent = "SALVANDO...";
+  try {
+    await apiPost(percursoEditandoId ? "editarPercurso" : "criarPercurso", {
+      token:s.token, evento:EVENTO_ATUAL, id:percursoEditandoId || "",
+      nome, distanciaKm:document.getElementById("routeDistancia").value,
+      altimetriaM:document.getElementById("routeAltimetria").value,
+      mapaUrl:document.getElementById("routeMapaUrl").value.trim(),
+      imagemUrl:document.getElementById("routeImagemUrl").value.trim(),
+      descricao:document.getElementById("routeDescricao").value.trim(),
+      ordem:document.getElementById("routeOrdem").value
+    });
+    percursoEditandoId = null;
+    fecharModal_("routeModal");
+    await carregarConfiguracoes_();
+    notificar("success","PERCURSO SALVO","O percurso foi salvo com sucesso.");
+  } catch(err) {
+    mostrarErroConfig_("routeError",err.message || "Não foi possível salvar o percurso.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = percursoEditandoId ? "SALVAR ALTERAÇÕES" : "CADASTRAR PERCURSO";
+  }
+});
 
 function preencherSelectPercursosCategoria_(selecionada = "") {
   const select = document.getElementById("categoryRouteId");
