@@ -578,7 +578,7 @@ async function apiGet(
     return j.dados;
   }
 
-  if (action === "adminCategorias" || action === "lotes") {
+  if (action === "adminCategorias" || action === "lotes" || action === "adminPercursos") {
     const r = await fetch(`${WORKER_API_URL}/admin/catalog`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
