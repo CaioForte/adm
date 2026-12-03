@@ -3676,6 +3676,7 @@ async function consultarInscricaoPublica(request, env) {
       periodoInscricaoAberto:periodo.aberto,inscricoesEncerradas:periodo.encerrado,
       atletaConsultadoId:atleta.id,atletaConsultadoNumero:atleta.registration_number,isAtleta2,cadastroCompleto,
       precisaCompletarCadastro:isAtleta2&&!cadastroCompleto,pagamentoAtleta1:principal.payment_status||"",pagamentoIndividual,
+      opcaoPagamentoSelecionada:Boolean(principal.order_nsu||principal.checkout_url),
       documentosObrigatorios:docs,
       atletas:registros.map(item=>({nome:item.name||"",numeroInscricao:item.registration_number||"",numeroPlaca:item.plate_number==null?"":String(item.plate_number),pagamento:item.payment_status||"",statusInscricao:item.registration_status||""}))
     }});
