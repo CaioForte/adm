@@ -2158,6 +2158,41 @@ async function criarCheckoutInfinitePayWorker(env, dados) {
     webhook_url: `${new URL(env.WORKER_PUBLIC_URL || "https://itaitinga-mtb-api.caio-ti.workers.dev").origin}/webhooks/infinitepay`,
     redirect_url: `${redirectBase}?inscricao=${encodeURIComponent(dados.numero)}&ref=${encodeURIComponent(dados.ref || "")}`
   };
+  // Diagnóstico temporário: registra somente estrutura e metadados do payload.
+  // Não registrar API Key, CPF, nome, e-mail ou telefone do pagador.
+  const urlInfo = (value) => {
+    try {
+      const u = new URL(value);
+      return { protocol: u.protocol, host: u.host, pathname: u.pathname, hasQuery: Boolean(u.search) };
+    } catch (_) {
+      return { valid: false };
+    }
+  };
+  console.error("DIAGNOSTICO CHECKOUT INFINITEPAY", JSON.stringify({
+    handleConfigurado: Boolean(handle),
+    apiKeyConfigurada: Boolean(apiKey),
+    handleEApiKeyJuntos: Boolean(handle && apiKey),
+    order_nsu: orderNsu,
+    items: payload.items.map(item => ({
+      quantity: item.quantity,
+      price: item.price,
+      description: item.description,
+      priceInteiroPositivo: Number.isSafeInteger(item.price) && item.price >= 100
+    })),
+    customer: payload.customer ? {
+      enviado: true,
+      namePresente: Boolean(payload.customer.name),
+      nameLength: payload.customer.name?.length || 0,
+      emailPresente: Boolean(payload.customer.email),
+      emailFormatoBasicoValido: !payload.customer.email || /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(payload.customer.email),
+      phonePresente: Boolean(payload.customer.phone_number),
+      phoneLength: payload.customer.phone_number?.length || 0,
+      phoneFormatoInternacional: !payload.customer.phone_number || /^\\+[1-9]\\d{7,14}$/.test(payload.customer.phone_number)
+    } : { enviado: false },
+    options: payload.options || null,
+    webhook: urlInfo(payload.webhook_url),
+    redirect: urlInfo(payload.redirect_url)
+  }));
   const resp = await fetch("https://api.checkout.infinitepay.io/links", {
     method:"POST",
     headers:{"Content-Type":"application/json", ...(apiKey ? {"X-Api-Key":apiKey} : {})},
