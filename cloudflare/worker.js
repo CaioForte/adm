@@ -2594,7 +2594,9 @@ async function editarInscricaoD1(request, env) {
   if (!(await acessoEventoPermitido(admin, evento, env))) return resposta({ sucesso: false, mensagem: "Você não possui acesso a este evento." }, 403);
   if (!nome || nome.length > 160) return resposta({ sucesso: false, mensagem: "Informe um nome válido para o atleta." }, 400);
   if (!validarCpfWorker(cpf)) return resposta({ sucesso: false, mensagem: "Informe um CPF válido." }, 400);
-  if (email && (email.length > 180 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return resposta({ sucesso: false, mensagem: "Informe um e-mail válido." }, 400);
+  if (email && (email.length > 180 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+  return resposta({ sucesso: false, mensagem: "Informe um e-mail válido." }, 400);
+}
   if (telefone.length > 40) return resposta({ sucesso: false, mensagem: "Telefone inválido." }, 400);
   if (!categoria || categoria.length > 160) return resposta({ sucesso: false, mensagem: "Selecione uma categoria válida." }, 400);
   if (!Number.isFinite(valor) || valor < 0 || valor > 999999999) return resposta({ sucesso: false, mensagem: "Informe um valor válido para a inscrição." }, 400);
