@@ -349,6 +349,17 @@ async function apiPost(
     return j.dados;
   }
 
+  if (action === "editarInscricao") {
+    const r = await fetch(`${WORKER_API_URL}/admin/registration-edit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const j = await r.json();
+    if (!r.ok || !j.sucesso) throw Error(j.mensagem || "Não foi possível editar a inscrição.");
+    return j.dados;
+  }
+
   if (action === "cadastrarInscricao") {
     const r = await fetch(`${WORKER_API_URL}/admin/registrations`, {
       method: "POST",
@@ -7119,6 +7130,7 @@ document
         "editarInscricao",
         {
           token: s.token,
+          evento: inscricaoAtual.evento || EVENTO_ATUAL,
           id,
           nome: document.getElementById("editNome").value.trim(),
           cpf: document.getElementById("editCpf").value.trim(),
