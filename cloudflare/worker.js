@@ -3814,7 +3814,9 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
     const p=new Intl.DateTimeFormat("en-US",{timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()),hoje={ano:Number(p.find(x=>x.type==="year").value),mes:Number(p.find(x=>x.type==="month").value),dia:Number(p.find(x=>x.type==="day").value)};
     let idade=hoje.ano-ano;if(hoje.mes<mes||(hoje.mes===mes&&hoje.dia<dia))idade--;
     if(categoria.max_age!=null&&idade>Number(categoria.max_age))return resposta({sucesso:false,mensagem:"O Atleta 2 não atende ao limite de idade desta categoria."},400);
-    const parceiro=await env.DB.prepare("SELECT sex,payment_status,amount_cents FROM registrations WHERE event_id=? AND pair_id=? AND id<>? LIMIT 1").bind(evento,registro.pair_id,registro.id).first(),comp=String(categoria.composition||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
+    const parceiro=await env.DB.prepare("SELECT sex,payment_status,amount_cents FROM registrations WHERE event_id=? AND pair_id=? AND id<>? LIMIT 1").bind(evento,registro.pair_id,registro.id).first();
+    if(String(parceiro?.payment_status||"").toUpperCase()!=="PAGO")return resposta({sucesso:false,mensagem:"O Atleta 1 precisa realizar o primeiro pagamento antes de você concluir seu cadastro. Aguarde a confirmação e consulte novamente."},409);
+    const comp=String(categoria.composition||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase();
     if(comp.includes("MASCULINA")&&(sexo!=="MASCULINO"||parceiro?.sex!=="MASCULINO"))return resposta({sucesso:false,mensagem:"Esta categoria exige dois atletas do sexo masculino."},400);
     if(comp.includes("FEMININA")&&(sexo!=="FEMININO"||parceiro?.sex!=="FEMININO"))return resposta({sucesso:false,mensagem:"Esta categoria exige duas atletas do sexo feminino."},400);
     if(comp.includes("MISTA")&&sexo===parceiro?.sex)return resposta({sucesso:false,mensagem:"Esta categoria exige uma atleta e um atleta."},400);
@@ -3893,7 +3895,8 @@ async function consultarInscricaoPublica(request, env) {
     const registroAtleta2=atleta.pair_id?registros.find(x=>String(x.registration_number||"").endsWith("-2")):null;
     const pagamentoIndividual=Boolean(registroAtleta2&&Number(registroAtleta2.amount_cents||0)>0);
     const duplaCompleta=Boolean(atleta.pair_id&&registros.length===2&&registros.every(x=>String(x.registration_status||"").toUpperCase()==="CONFIRMADO"));
-    if(isAtleta2&&pagamentoIndividual&&String(atleta.payment_status||"").toUpperCase()!=="PAGO"&&periodo.aberto&&!atleta.checkout_url){
+    const pagamentoAtleta1Confirmado=String(principal.payment_status||"").toUpperCase()==="PAGO";
+    if(isAtleta2&&pagamentoAtleta1Confirmado&&pagamentoIndividual&&String(atleta.payment_status||"").toUpperCase()!=="PAGO"&&periodo.aberto&&!atleta.checkout_url){
       try{
         const checkout=await criarCheckoutInfinitePayWorker(env,{
           numero:String(atleta.registration_number).split("-")[0],ref:atleta.id,orderSuffix:"A2",
@@ -3919,7 +3922,7 @@ async function consultarInscricaoPublica(request, env) {
       checkoutUrl:periodo.aberto&&String(checkoutAtleta.checkout_url||"").startsWith("https://checkout.infinitepay.io/")?checkoutAtleta.checkout_url:"",
       periodoInscricaoAberto:periodo.aberto,inscricoesEncerradas:periodo.encerrado,
       atletaConsultadoId:atleta.id,atletaConsultadoNumero:atleta.registration_number,isAtleta2,cadastroCompleto,
-      precisaCompletarCadastro:isAtleta2&&!cadastroCompleto,pagamentoAtleta1:principal.payment_status||"",pagamentoIndividual,
+      precisaCompletarCadastro:isAtleta2&&!cadastroCompleto,aguardandoPagamentoAtleta1:isAtleta2&&!pagamentoAtleta1Confirmado,pagamentoAtleta1:principal.payment_status||"",pagamentoIndividual,
       opcaoPagamentoSelecionada:Boolean(principal.order_nsu||principal.checkout_url),
       opcaoPagamentoAlteravel:Boolean(principal.order_nsu&&!/(?:DUPLA|A1)$/.test(String(principal.order_nsu||""))),
       valorTotalDupla,
