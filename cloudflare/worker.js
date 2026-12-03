@@ -3666,6 +3666,7 @@ async function consultarInscricaoPublica(request, env) {
       }catch(checkoutError){console.error("FALHA AO GERAR CHECKOUT DO ATLETA 2:",checkoutError?.message||String(checkoutError));}
     }
     const checkoutAtleta=isAtleta2?atleta:principal;
+    const valorTotalDupla=atleta.pair_id?registros.reduce((s,x)=>s+Number(x.amount_cents||0),0)/100:Number(atleta.amount_cents||0)/100;
     const categoria=await env.DB.prepare("SELECT required_documents,is_local FROM categories WHERE event_id=? AND lower(name)=lower(?) LIMIT 1").bind(evento,atleta.category_name).first();
     const docs=documentosCategoria(categoria?.required_documents);
     if(Number(categoria?.is_local)===1&&!docs.includes("COMPROVANTE_RESIDENCIA"))docs.push("COMPROVANTE_RESIDENCIA");
@@ -3676,7 +3677,7 @@ async function consultarInscricaoPublica(request, env) {
       periodoInscricaoAberto:periodo.aberto,inscricoesEncerradas:periodo.encerrado,
       atletaConsultadoId:atleta.id,atletaConsultadoNumero:atleta.registration_number,isAtleta2,cadastroCompleto,
       precisaCompletarCadastro:isAtleta2&&!cadastroCompleto,pagamentoAtleta1:principal.payment_status||"",pagamentoIndividual,
-      opcaoPagamentoSelecionada:Boolean(principal.order_nsu||principal.checkout_url),
+      opcaoPagamentoSelecionada:Boolean(principal.order_nsu||principal.checkout_url),valorTotalDupla,
       documentosObrigatorios:docs,
       atletas:registros.map(item=>({nome:item.name||"",numeroInscricao:item.registration_number||"",numeroPlaca:item.plate_number==null?"":String(item.plate_number),pagamento:item.payment_status||"",statusInscricao:item.registration_status||""}))
     }});
