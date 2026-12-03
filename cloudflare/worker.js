@@ -389,14 +389,30 @@ async function validarAcessoEventoRequisicao(request, env) {
 
 
 function instanteDataHoraEvento(valor, incluirMinutoFinal = false) {
-  const texto = String(valor || "").trim().replace(" ", "T");
+  let texto = String(valor || "").trim().replace(" ", "T");
   if (!texto) return null;
-  const normalizado = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(texto) ? texto : texto + "-03:00";
+
+  // Datas sem horário representam o dia inteiro no fuso local do evento.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
+    texto += incluirMinutoFinal ? "T23:59:59" : "T00:00:00";
+  }
+
+  // Campos datetime-local não possuem fuso; o evento é interpretado em Fortaleza (UTC-3).
+  const possuiFuso = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(texto);
+  const possuiMinutos = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(texto);
+  const normalizado = possuiFuso ? texto : texto + "-03:00";
   const instante = Date.parse(normalizado);
   if (!Number.isFinite(instante)) return null;
-  return incluirMinutoFinal && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(texto)
-    ? instante + 59999
-    : instante;
+
+  return incluirMinutoFinal && possuiMinutos ? instante + 59999 : instante;
+}
+
+function validadeCheckoutEvento(valor) {
+  const instante = instanteDataHoraEvento(valor, true);
+  if (instante === null || instante <= Date.now()) return "";
+  // A InfinitePay aceita valid_until somente até um ano à frente.
+  if (instante > Date.now() + 365 * 24 * 60 * 60 * 1000) return "";
+  return new Date(instante).toISOString();
 }
 
 function obterPeriodoInscricoes(evento, agora = Date.now()) {
@@ -2013,7 +2029,7 @@ async function cadastrarInscricaoD1(request, env) {
           email: atletas[0].email,
           telefone: atletas[0].telefone,
           valor: valorCentavos / 100,
-          validUntil: eventoExiste.registration_end_date ? new Date(instanteDataHoraEvento(eventoExiste.registration_end_date, true)).toISOString() : "",
+          validUntil: validadeCheckoutEvento(eventoExiste.registration_end_date),
           categoria: categoria.name
         });
 
@@ -2149,7 +2165,10 @@ async function criarCheckoutInfinitePayWorker(env, dados) {
   });
   const raw = await resp.text();
   let result; try { result = JSON.parse(raw); } catch (_) { throw new Error("Resposta inválida da InfinitePay."); }
-  if (!resp.ok || !result.url) throw new Error(result.message || result.error || `InfinitePay não gerou o checkout (HTTP ${resp.status}).`);
+  if (!resp.ok || !result.url) {
+    const detalhe = String(result.message || result.error || raw || "Resposta sem URL de checkout.").slice(0, 500);
+    throw new Error(`InfinitePay não gerou o checkout (HTTP ${resp.status}): ${detalhe}`);
+  }
   return {url:result.url, order_nsu:result.order_nsu || orderNsu};
 }
 
@@ -2198,7 +2217,7 @@ async function escolherPagamentoDuplaPublico(request, env) {
       email:atleta1.email,
       telefone:atleta1.phone,
       valor:valorA1/100,
-      validUntil:eventoPeriodo.registration_end_date?new Date(instanteDataHoraEvento(eventoPeriodo.registration_end_date,true)).toISOString():""
+      validUntil:validadeCheckoutEvento(eventoPeriodo.registration_end_date)
     });
     await env.DB.prepare("UPDATE registrations SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(checkout.order_nsu,checkout.url,atleta1.id,evento).run();
     return resposta({sucesso:true,dados:{checkoutUrl:checkout.url,orderNsu:checkout.order_nsu,valor:valorA1/100,valorAtleta2:valorA2/100,opcao}});
@@ -2315,7 +2334,7 @@ async function gerarCheckoutInscricao(request, env) {
       email: principal.email,
       telefone: principal.phone,
       valor: Number(principal.amount_cents) / 100,
-      validUntil: eventoPeriodo.registration_end_date ? new Date(instanteDataHoraEvento(eventoPeriodo.registration_end_date, true)).toISOString() : ""
+      validUntil: validadeCheckoutEvento(eventoPeriodo.registration_end_date)
     });
 
     if (item.pair_id) {
@@ -3665,7 +3684,7 @@ async function consultarInscricaoPublica(request, env) {
           numero:String(atleta.registration_number).split("-")[0],ref:atleta.id,orderSuffix:"A2",
           evento,nome:atleta.name,email:atleta.email,telefone:atleta.phone,
           valor:Number(atleta.amount_cents||0)/100,
-          validUntil:eventoPeriodo.registration_end_date?new Date(instanteDataHoraEvento(eventoPeriodo.registration_end_date,true)).toISOString():""
+          validUntil:validadeCheckoutEvento(eventoPeriodo.registration_end_date)
         });
         await env.DB.prepare("UPDATE registrations SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(checkout.order_nsu,checkout.url,atleta.id,evento).run();
         atleta.order_nsu=checkout.order_nsu;atleta.checkout_url=checkout.url;
