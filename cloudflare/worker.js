@@ -2414,6 +2414,84 @@ async function gerarCheckoutInscricao(request, env) {
 
 
 
+async function processarRetornoPagamentoPublico(request, env) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const evento = String(body.evento || "").trim().toUpperCase();
+    const ref = String(body.ref || "").trim();
+    const orderNsu = String(body.order_nsu || "").trim();
+    const transactionNsu = String(body.transaction_nsu || "").trim();
+    const invoiceSlug = String(body.invoice_slug || body.slug || "").trim();
+    const receiptUrl = String(body.receipt_url || "").trim();
+    if (!evento || !ref || !orderNsu || !transactionNsu || !invoiceSlug) {
+      return resposta({ sucesso: false, mensagem: "Dados de retorno do pagamento incompletos." }, 400);
+    }
+
+    const item = await env.DB.prepare(
+      "SELECT * FROM registrations WHERE id=? AND event_id=? AND order_nsu=? LIMIT 1"
+    ).bind(ref, evento, orderNsu).first();
+    if (!item) return resposta({ sucesso: false, mensagem: "Checkout não corresponde à inscrição informada." }, 404);
+
+    const handle = env.INFINITEPAY_HANDLE || "caioforte";
+    const confirmacao = await fetch("https://api.checkout.infinitepay.io/payment_check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handle, order_nsu: orderNsu, transaction_nsu: transactionNsu, slug: invoiceSlug })
+    });
+    const raw = await confirmacao.text();
+    let verificacao;
+    try { verificacao = JSON.parse(raw); }
+    catch (_) { return resposta({ sucesso: false, mensagem: "A InfinitePay retornou uma resposta inválida." }, 502); }
+    if (!confirmacao.ok) return resposta({ sucesso: false, mensagem: "Não foi possível confirmar o pagamento na InfinitePay." }, 502);
+    if (verificacao.success !== true || verificacao.paid !== true) {
+      return resposta({ sucesso: false, mensagem: "A InfinitePay ainda não confirmou este pagamento." }, 400);
+    }
+    if (Number(verificacao.amount) !== Number(item.amount_cents)) {
+      return resposta({ sucesso: false, mensagem: "O valor confirmado não corresponde ao valor da inscrição." }, 400);
+    }
+    if (String(item.payment_status || "").toUpperCase() === "PAGO" && String(item.transaction_nsu || "") !== transactionNsu) {
+      return resposta({ sucesso: false, mensagem: "Esta inscrição já foi confirmada com outra transação." }, 409);
+    }
+
+    const metodoRaw = String(verificacao.capture_method || body.capture_method || "").toLowerCase();
+    const metodo = metodoRaw === "credit_card" ? "Cartão de crédito" : metodoRaw === "pix" ? "PIX" : metodoRaw;
+    await env.DB.prepare(`
+      UPDATE registrations
+      SET payment_status='PAGO',
+          registration_status=CASE WHEN email IS NOT NULL AND trim(email)<>''
+            AND birth_date IS NOT NULL AND sex IS NOT NULL AND phone IS NOT NULL
+            AND state IS NOT NULL AND city IS NOT NULL
+            THEN 'CONFIRMADO' ELSE 'PENDENTE' END,
+          payment_method=?, transaction_nsu=?,
+          payment_proof_key=COALESCE(NULLIF(?,''),payment_proof_key),
+          payment_date=COALESCE(payment_date,CURRENT_TIMESTAMP), updated_at=CURRENT_TIMESTAMP
+      WHERE id=? AND event_id=? AND order_nsu=?
+    `).bind(metodo, transactionNsu, receiptUrl, item.id, item.event_id, orderNsu).run();
+
+    if (item.pair_id) {
+      const parceiro = await env.DB.prepare(
+        "SELECT id,amount_cents FROM registrations WHERE event_id=? AND pair_id=? AND id<>? LIMIT 1"
+      ).bind(item.event_id, item.pair_id, item.id).first();
+      if (parceiro && Number(parceiro.amount_cents || 0) === 0) {
+        await env.DB.prepare(`
+          UPDATE registrations
+          SET payment_status='PAGO',
+              registration_status=CASE WHEN email IS NOT NULL AND trim(email)<>''
+                AND birth_date IS NOT NULL AND sex IS NOT NULL AND phone IS NOT NULL
+                AND state IS NOT NULL AND city IS NOT NULL
+                THEN 'CONFIRMADO' ELSE 'PENDENTE' END,
+              updated_at=CURRENT_TIMESTAMP
+          WHERE id=? AND event_id=?
+        `).bind(parceiro.id, item.event_id).run();
+      }
+    }
+    return resposta({ sucesso: true, dados: { atualizado: true, order_nsu: orderNsu, transaction_nsu: transactionNsu } });
+  } catch (erro) {
+    console.error("ERRO AO PROCESSAR RETORNO DO PAGAMENTO:", erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "Não foi possível confirmar o retorno do pagamento." }, 500);
+  }
+}
+
 async function processarWebhookInfinitePayWorker(request, env) {
   const body = await request.json().catch(() => ({}));
   const orderNsu = String(body.order_nsu || "").trim();
@@ -4110,6 +4188,9 @@ export default {
       }
       if (url.pathname === "/webhooks/infinitepay" && request.method === "POST") {
         return await processarWebhookInfinitePayWorker(request, env);
+      }
+      if (url.pathname === "/public/registration-payment-return" && request.method === "POST") {
+        return await processarRetornoPagamentoPublico(request, env);
       }
 
       if (url.pathname === "/admin/routes/gpx" && request.method === "POST") {
