@@ -2468,7 +2468,7 @@ async function processarWebhookInfinitePayWorker(request, env) {
           AND birth_date IS NOT NULL AND sex IS NOT NULL AND phone IS NOT NULL
           AND state IS NOT NULL AND city IS NOT NULL
           THEN 'CONFIRMADO' ELSE 'PENDENTE' END,
-        payment_method=?, transaction_nsu=?, payment_proof_key=?,
+        payment_method=?, transaction_nsu=?, payment_proof_key=COALESCE(NULLIF(?,''),payment_proof_key),
         payment_date=COALESCE(payment_date, CURRENT_TIMESTAMP), updated_at=CURRENT_TIMESTAMP
     WHERE id=? AND event_id=? AND order_nsu=?
   `).bind(metodo, transactionNsu, String(body.receipt_url || ""), item.id, item.event_id, orderNsu).run();
@@ -3745,16 +3745,52 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
     const docs=Array.isArray(a.documentos)?a.documentos:[],porTipo=new Map(docs.map(d=>[String(d.tipo||"").trim().toUpperCase(),d])),permitidos=new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
     for(const tipo of obrigatorios){const d=porTipo.get(tipo);if(!d||!String(d.arquivoBase64||"").trim())return resposta({sucesso:false,mensagem:"Anexe o documento obrigatório "+tipo+" do Atleta 2."},400);}
     for(const d of docs){if(!obrigatorios.includes(String(d.tipo||"").trim().toUpperCase())||!permitidos.has(String(d.mimeType||"").toLowerCase())||String(d.arquivoBase64||"").length>7*1024*1024)return resposta({sucesso:false,mensagem:"Confira os documentos do Atleta 2. Envie apenas PDF, JPG, PNG ou WEBP de até 5 MB."},400);}
-    for(const d of docs){const salvo=await uploadDocumentoInscricaoDrive(env,{...d,evento,nomeAtleta:nome,cpf},registro.registration_number);await env.DB.prepare("INSERT INTO registration_documents(id,registration_id,file_name,object_key,content_type) VALUES(?,?,?,?,?)").bind("RDOC-"+crypto.randomUUID().toUpperCase(),registro.id,String(d.tipo).toUpperCase()+" - "+String(d.nome||"documento"),"drive:"+salvo.fileId,String(d.mimeType||"application/octet-stream")).run();}
+    for(const d of docs){const salvo=await uploadDocumentoInscricaoDrive(env,{...d,evento,nomeAtleta:nome,cpf},String(registro.registration_number||"").split("-")[0]);await env.DB.prepare("INSERT INTO registration_documents(id,registration_id,file_name,object_key,content_type) VALUES(?,?,?,?,?)").bind("RDOC-"+crypto.randomUUID().toUpperCase(),registro.id,String(d.tipo).toUpperCase()+" - "+String(d.nome||"documento"),"drive:"+salvo.fileId,String(d.mimeType||"application/octet-stream")).run();}
     const pagamentoDividido=Number(registro.amount_cents||0)>0&&Number(parceiro?.amount_cents||0)>0;
     const pago=String(registro.payment_status||"").toUpperCase()==="PAGO"||(!pagamentoDividido&&String(parceiro?.payment_status||"").toUpperCase()==="PAGO");
     await env.DB.prepare("UPDATE registrations SET name=?,email=?,phone=?,birth_date=?,sex=?,state=?,city=?,pcd=?,team=?,payment_status=CASE WHEN ?=1 THEN 'PAGO' ELSE payment_status END,registration_status=CASE WHEN ?=1 THEN 'CONFIRMADO' ELSE 'PENDENTE' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND pair_id=?").bind(nome,email,telefone,nascimento,sexo,estado,cidade,pcd,equipe||null,pago?1:0,pago?1:0,registro.id,evento,registro.pair_id).run();
+
+    // No pagamento dividido, o Atleta 2 recebe seu próprio checkout após concluir o cadastro.
+    // O link e o order_nsu ficam gravados no registro do próprio atleta.
+    let checkoutAtleta2 = null;
+    const valorAtleta2 = Number(registro.amount_cents || 0);
+    if (valorAtleta2 > 0 && String(registro.payment_status || "").toUpperCase() !== "PAGO") {
+      if (registro.checkout_url && registro.order_nsu) {
+        checkoutAtleta2 = { url: registro.checkout_url, order_nsu: registro.order_nsu };
+      } else {
+        const eventoCheckout = await env.DB.prepare("SELECT registration_end_date FROM events WHERE id=? LIMIT 1").bind(evento).first();
+        const periodoCheckout = obterPeriodoInscricoes(eventoCheckout);
+        if (periodoCheckout.aberto) {
+          const checkout = await criarCheckoutInfinitePayWorker(env, {
+            numero: String(registro.registration_number || "").split("-")[0],
+            ref: registro.id,
+            orderSuffix: "A2",
+            evento,
+            nome,
+            email,
+            telefone,
+            valor: valorAtleta2 / 100,
+            validUntil: validadeCheckoutEvento(eventoCheckout.registration_end_date)
+          });
+          await env.DB.prepare("UPDATE registrations SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND pair_id=?")
+            .bind(checkout.order_nsu, checkout.url, registro.id, evento, registro.pair_id).run();
+          checkoutAtleta2 = { url: checkout.url, order_nsu: checkout.order_nsu };
+        }
+      }
+    }
+
     const mensagemCadastro=pago
       ? "Cadastro concluído. Seu pagamento está confirmado."
       : pagamentoDividido
         ? "Cadastro concluído. A dupla será confirmada após os dois atletas realizarem suas partes do pagamento."
         : "Cadastro concluído. Aguardando a confirmação do pagamento integral pelo Atleta 1.";
-    return resposta({sucesso:true,mensagem:mensagemCadastro,dados:{cadastroCompleto:true,pagamento:pago?"PAGO":"PENDENTE",statusInscricao:pago?"CONFIRMADO":"PENDENTE"}});
+    return resposta({sucesso:true,mensagem:mensagemCadastro,dados:{
+      cadastroCompleto:true,
+      pagamento:pago?"PAGO":"PENDENTE",
+      statusInscricao:pago?"CONFIRMADO":"PENDENTE",
+      checkoutUrl:checkoutAtleta2?.url || "",
+      orderNsu:checkoutAtleta2?.order_nsu || ""
+    }});
   }catch(e){console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",e?.message||String(e));return resposta({sucesso:false,mensagem:e?.message||"Não foi possível concluir o cadastro do Atleta 2."},500);}
 }
 
@@ -3789,7 +3825,10 @@ async function consultarInscricaoPublica(request, env) {
         });
         await env.DB.prepare("UPDATE registrations SET order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(checkout.order_nsu,checkout.url,atleta.id,evento).run();
         atleta.order_nsu=checkout.order_nsu;atleta.checkout_url=checkout.url;
-      }catch(checkoutError){console.error("FALHA AO GERAR CHECKOUT DO ATLETA 2:",checkoutError?.message||String(checkoutError));}
+      }catch(checkoutError){
+        console.error("FALHA AO GERAR CHECKOUT DO ATLETA 2:",checkoutError?.message||String(checkoutError));
+        return resposta({sucesso:false,mensagem:checkoutError?.message||"Não foi possível gerar o checkout do Atleta 2."},502);
+      }
     }
     const checkoutAtleta=isAtleta2?atleta:principal;
     const valorTotalDupla=atleta.pair_id?registros.reduce((s,x)=>s+Number(x.amount_cents||0),0)/100:Number(atleta.amount_cents||0)/100;
