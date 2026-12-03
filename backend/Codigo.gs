@@ -5249,7 +5249,8 @@ function excluirRouteGpxWorker_(body) {
 
 function uploadAnexoInscricaoViaWorker_(body) {
   const evento = String(body.evento || "").trim().toUpperCase();
-  const numero = Number(body.numero || 0);
+  // Aceita tanto o número-base quanto identificadores com sufixo de atleta (ex.: 197-2).
+  const numero = Number(String(body.numero || "").split("-")[0]);
   const nomeOriginal = String(body.nome || "documento").trim();
   const mimeType = String(body.mimeType || "application/octet-stream").trim();
   const base64 = String(body.arquivoBase64 || "").trim();
