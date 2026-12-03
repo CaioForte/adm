@@ -3565,17 +3565,23 @@ async function consultarStatusPorReferenciaPublica(request, env) {
       `).bind(evento, atleta.pair_id).all();
       if (dupla.results?.length) registros = dupla.results;
     }
-    const pagamento=atleta.pair_id
+    const pagamentoAtleta=String(atleta.payment_status||"").toUpperCase();
+    const statusInscricaoAtleta=String(atleta.registration_status||"").toUpperCase();
+    const pagamentoDupla=atleta.pair_id
       ? (registros.length===2&&registros.every(x=>String(x.payment_status||"").toUpperCase()==="PAGO")?"PAGO":"PENDENTE")
-      : (atleta.payment_status||"");
-    const statusInscricao=atleta.pair_id
+      : pagamentoAtleta;
+    const statusInscricaoDupla=atleta.pair_id
       ? (registros.length===2&&registros.every(x=>String(x.registration_status||"").toUpperCase()==="CONFIRMADO")?"CONFIRMADO":"PENDENTE")
-      : (atleta.registration_status||"");
+      : statusInscricaoAtleta;
     return resposta({ sucesso: true, dados: {
       dupla: Boolean(atleta.pair_id),
       categoria: atleta.category_name || "",
-      pagamento,
-      statusInscricao,
+      pagamento: pagamentoDupla,
+      statusInscricao: statusInscricaoDupla,
+      pagamentoAtleta,
+      statusInscricaoAtleta,
+      pagamentoDupla,
+      statusInscricaoDupla,
       atletas: registros.map(item => ({
         nome: item.name || "",
         numeroInscricao: item.registration_number || "",
