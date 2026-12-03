@@ -2241,8 +2241,14 @@ async function escolherPagamentoDuplaPublico(request, env) {
       return resposta({sucesso:true,dados:{checkoutUrl:atleta1.checkout_url,orderNsu:nsuAtual,valor:Number(atleta1.amount_cents||0)/100,reutilizado:true}});
     const valorA1=opcao==="INTEGRAL"?totalCentavos:Math.floor(totalCentavos/2);
     const valorA2=opcao==="INTEGRAL"?0:totalCentavos-valorA1;
-    await env.DB.prepare("UPDATE registrations SET amount_cents=?,checkout_url=NULL,order_nsu=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(valorA1,atleta1.id,evento).run();
-    await env.DB.prepare("UPDATE registrations SET amount_cents=?,checkout_url=NULL,order_nsu=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(valorA2,atleta2.id,evento).run();
+    // Atualiza os valores dos dois atletas em uma única operação atômica no D1.
+    // Se qualquer uma das instruções falhar, o lote inteiro é revertido.
+    await env.DB.batch([
+      env.DB.prepare("UPDATE registrations SET amount_cents=?,checkout_url=NULL,order_nsu=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?")
+        .bind(valorA1,atleta1.id,evento),
+      env.DB.prepare("UPDATE registrations SET amount_cents=?,checkout_url=NULL,order_nsu=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?")
+        .bind(valorA2,atleta2.id,evento)
+    ]);
     const checkout=await criarCheckoutInfinitePayWorker(env,{
       numero:String(atleta1.registration_number).split("-")[0],
       ref:atleta1.id,
