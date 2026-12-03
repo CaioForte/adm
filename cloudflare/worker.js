@@ -2175,6 +2175,7 @@ async function escolherPagamentoDuplaPublico(request, env) {
       return resposta({sucesso:false,mensagem:"Um pagamento desta dupla já foi confirmado. Não é possível alterar a opção."},409);
     const totalCentavos=atletas.reduce((s,x)=>s+Number(x.amount_cents||0),0);
     if(!Number.isFinite(totalCentavos)||totalCentavos<=0)return resposta({sucesso:false,mensagem:"Não foi possível identificar o valor total da dupla."},409);
+    if(opcao==="PARTE"&&totalCentavos<2)return resposta({sucesso:false,mensagem:"O valor da inscrição não permite dividir o pagamento em duas partes."},400);
     const modoAtual=Number(atleta2.amount_cents||0)>0?"PARTE":"INTEGRAL";
     const nsuAtual=String(atleta1.order_nsu||"");
     const selecaoNova=/-\d{6}-(?:DUPLA|A1)$/.test(nsuAtual);
