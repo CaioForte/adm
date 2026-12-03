@@ -3842,3 +3842,44 @@ h1{
         flex: 0 0 auto;
     }
 }
+
+
+/* =====================================================
+   FINANCEIRO - MODAL DE DESPESAS PAGAS COM LISTA ROLÁVEL
+   ===================================================== */
+#paidExpensesModal .detail-modal {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 44px);
+    overflow: hidden;
+}
+
+#paidExpensesModal .modal-head {
+    flex: 0 0 auto;
+}
+
+#paidExpensesModal .registration-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: min(58vh, 560px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding-bottom: 22px;
+}
+
+#paidExpensesModal > .detail-modal > div:last-child {
+    flex: 0 0 auto;
+}
+
+@media (max-width: 600px) {
+    #paidExpensesModal .detail-modal {
+        max-height: calc(100vh - 20px);
+    }
+
+    #paidExpensesModal .registration-body {
+        max-height: 58vh;
+        padding: 16px 17px 20px;
+    }
+}
