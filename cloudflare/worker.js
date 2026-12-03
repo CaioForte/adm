@@ -1355,9 +1355,11 @@ async function obterInscricoes(request, env) {
       const duplaCompleta = Boolean(item.pair_id && cadastroDuplaCompleto &&
         grupo.every(x => String(x.payment_status || "").toUpperCase() === "PAGO"));
       const situacaoPagamentoDupla = !item.pair_id ? "" :
-        String(principal.payment_status || "").toUpperCase() === "PAGO"
-          ? (duplaCompleta ? "PAGO TOTAL" : "PAGO - CADASTRO PENDENTE")
-          : "AGUARDANDO PAGAMENTO";
+        grupo.length===2 && grupo.every(x=>String(x.payment_status||"").toUpperCase()==="PAGO")
+          ? "PAGO TOTAL"
+          : grupo.some(x=>String(x.payment_status||"").toUpperCase()==="PAGO")
+            ? "PAGAMENTO PARCIAL"
+            : "AGUARDANDO PAGAMENTO";
       return ({
       id: item.id,
 
@@ -2260,7 +2262,8 @@ async function gerarCheckoutInscricao(request, env) {
       }, 409);
     }
 
-    principal = membros.find(a => Number(a.amount_cents || 0) > 0);
+    principal = membros.find(a => String(a.id)===String(item.id) && Number(a.amount_cents||0)>0)
+      || membros.find(a => Number(a.amount_cents || 0) > 0);
 
     if (!principal) {
       return resposta({
@@ -2279,11 +2282,8 @@ async function gerarCheckoutInscricao(request, env) {
     }, 400);
   }
 
-  const checkoutExistente =
-    membros.find(a => a.checkout_url)?.checkout_url || "";
-
-  const orderExistente =
-    membros.find(a => a.order_nsu)?.order_nsu || "";
+  const checkoutExistente = principal.checkout_url || "";
+  const orderExistente = principal.order_nsu || "";
 
   if (checkoutExistente) {
     return resposta({
@@ -2307,6 +2307,9 @@ async function gerarCheckoutInscricao(request, env) {
     const checkout = await criarCheckoutInfinitePayWorker(env, {
       numero: String(principal.registration_number).split("-")[0],
       ref: principal.id,
+      orderSuffix: item.pair_id && Number(membros.find(a=>String(a.registration_number||"").endsWith("-2"))?.amount_cents||0)>0
+        ? (String(principal.registration_number||"").endsWith("-2")?"A2":"A1")
+        : (item.pair_id?"DUPLA":""),
       evento,
       nome: principal.name,
       email: principal.email,
@@ -3620,7 +3623,12 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
     const pagamentoDividido=Number(registro.amount_cents||0)>0&&Number(parceiro?.amount_cents||0)>0;
     const pago=String(registro.payment_status||"").toUpperCase()==="PAGO"||(!pagamentoDividido&&String(parceiro?.payment_status||"").toUpperCase()==="PAGO");
     await env.DB.prepare("UPDATE registrations SET name=?,email=?,phone=?,birth_date=?,sex=?,state=?,city=?,pcd=?,team=?,payment_status=CASE WHEN ?=1 THEN 'PAGO' ELSE payment_status END,registration_status=CASE WHEN ?=1 THEN 'CONFIRMADO' ELSE 'PENDENTE' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND pair_id=?").bind(nome,email,telefone,nascimento,sexo,estado,cidade,pcd,equipe||null,pago?1:0,pago?1:0,registro.id,evento,registro.pair_id).run();
-    return resposta({sucesso:true,mensagem:pago?"Cadastro concluído. O pagamento da dupla já está confirmado.":"Cadastro concluído. Aguardando a confirmação do pagamento pelo Atleta 1.",dados:{cadastroCompleto:true,pagamento:pago?"PAGO":"PENDENTE",statusInscricao:pago?"CONFIRMADO":"PENDENTE"}});
+    const mensagemCadastro=pago
+      ? "Cadastro concluído. Seu pagamento está confirmado."
+      : pagamentoDividido
+        ? "Cadastro concluído. A dupla será confirmada após os dois atletas realizarem suas partes do pagamento."
+        : "Cadastro concluído. Aguardando a confirmação do pagamento integral pelo Atleta 1.";
+    return resposta({sucesso:true,mensagem:mensagemCadastro,dados:{cadastroCompleto:true,pagamento:pago?"PAGO":"PENDENTE",statusInscricao:pago?"CONFIRMADO":"PENDENTE"}});
   }catch(e){console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",e?.message||String(e));return resposta({sucesso:false,mensagem:e?.message||"Não foi possível concluir o cadastro do Atleta 2."},500);}
 }
 
