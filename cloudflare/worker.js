@@ -2180,10 +2180,10 @@ async function escolherPagamentoDuplaPublico(request, env) {
     if(opcao==="PARTE"&&totalCentavos<2)return resposta({sucesso:false,mensagem:"O valor da inscrição não permite dividir o pagamento em duas partes."},400);
     const modoAtual=Number(atleta2.amount_cents||0)>0?"PARTE":"INTEGRAL";
     const nsuAtual=String(atleta1.order_nsu||"");
-    const selecaoNova=/-\d{6}-(?:DUPLA|A1)$/.test(nsuAtual);
+    const selecaoNova=/(?:DUPLA|A1)$/.test(nsuAtual);
     if(selecaoNova&&modoAtual!==opcao)
       return resposta({sucesso:false,mensagem:"A opção de pagamento desta dupla já foi selecionada. Consulte a inscrição para continuar."},409);
-    if(selecaoNova&&atleta1.checkout_url)
+    if(atleta1.checkout_url&&nsuAtual&&modoAtual===opcao)
       return resposta({sucesso:true,dados:{checkoutUrl:atleta1.checkout_url,orderNsu:nsuAtual,valor:Number(atleta1.amount_cents||0)/100,reutilizado:true}});
     const valorA1=opcao==="INTEGRAL"?totalCentavos:Math.floor(totalCentavos/2);
     const valorA2=opcao==="INTEGRAL"?0:totalCentavos-valorA1;
