@@ -2573,6 +2573,70 @@ function validarCpfWorker(cpf) {
   resto=soma%11; let d2=resto<2?0:11-resto; return d2===Number(cpf[10]);
 }
 
+
+async function editarInscricaoD1(request, env) {
+  const body = await request.json().catch(() => ({}));
+  const admin = await validarSessao(body.token, env);
+  if (!admin) return resposta({ sucesso: false, mensagem: "Sessão inválida ou expirada." }, 401);
+
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const identificador = String(body.id || "").trim();
+  const nome = String(body.nome || "").trim();
+  const cpf = String(body.cpf || "").replace(/\\D/g, "");
+  const email = String(body.email || "").trim();
+  const telefone = String(body.telefone || "").trim();
+  const categoria = String(body.categoria || "").trim();
+  const observacao = String(body.observacao || "").trim();
+  const valorTexto = String(body.valor ?? "").trim().replace(",", ".");
+  const valor = Number(valorTexto);
+
+  if (!evento || evento.length > 100 || !identificador) return resposta({ sucesso: false, mensagem: "Evento ou inscrição inválidos." }, 400);
+  if (!(await acessoEventoPermitido(admin, evento, env))) return resposta({ sucesso: false, mensagem: "Você não possui acesso a este evento." }, 403);
+  if (!nome || nome.length > 160) return resposta({ sucesso: false, mensagem: "Informe um nome válido para o atleta." }, 400);
+  if (!validarCpfWorker(cpf)) return resposta({ sucesso: false, mensagem: "Informe um CPF válido." }, 400);
+  if (email && (email.length > 180 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))) return resposta({ sucesso: false, mensagem: "Informe um e-mail válido." }, 400);
+  if (telefone.length > 40) return resposta({ sucesso: false, mensagem: "Telefone inválido." }, 400);
+  if (!categoria || categoria.length > 160) return resposta({ sucesso: false, mensagem: "Selecione uma categoria válida." }, 400);
+  if (!Number.isFinite(valor) || valor < 0 || valor > 999999999) return resposta({ sucesso: false, mensagem: "Informe um valor válido para a inscrição." }, 400);
+  if (observacao.length > 2000) return resposta({ sucesso: false, mensagem: "A observação deve ter até 2.000 caracteres." }, 400);
+
+  const atual = await env.DB.prepare(`
+    SELECT id, registration_number, category_name, pair_id
+    FROM registrations
+    WHERE event_id = ? AND (registration_number = ? OR id = ?)
+    LIMIT 1
+  `).bind(evento, identificador, identificador).first();
+  if (!atual) return resposta({ sucesso: false, mensagem: "Inscrição não encontrada neste evento." }, 404);
+
+  const categoriaExiste = await env.DB.prepare("SELECT id FROM categories WHERE event_id = ? AND lower(name) = lower(?) LIMIT 1").bind(evento, categoria).first();
+  if (!categoriaExiste) return resposta({ sucesso: false, mensagem: "A categoria selecionada não pertence a este evento." }, 400);
+  if (atual.pair_id && String(atual.category_name || "").toLowerCase() !== categoria.toLowerCase()) {
+    return resposta({ sucesso: false, mensagem: "Esta inscrição pertence a uma dupla. Para preservar a categoria compartilhada, não é possível alterar a categoria de apenas um atleta." }, 409);
+  }
+
+  const cpfDuplicado = await env.DB.prepare("SELECT id FROM registrations WHERE event_id = ? AND cpf_normalized = ? AND id <> ? LIMIT 1").bind(evento, cpf, atual.id).first();
+  if (cpfDuplicado) return resposta({ sucesso: false, mensagem: "Este CPF já está vinculado a outra inscrição neste evento." }, 409);
+
+  try {
+    await env.DB.prepare(`
+      UPDATE registrations
+      SET name = ?, cpf = ?, cpf_normalized = ?, email = ?, phone = ?,
+          category_name = ?, amount_cents = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND event_id = ?
+    `).bind(nome, cpf, cpf, email, telefone, categoria, Math.round(valor * 100), observacao, atual.id, evento).run();
+
+    const detalheRequest = new Request(request.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: body.token, evento, id: atual.registration_number })
+    });
+    return await obterDetalheInscricao(detalheRequest, env);
+  } catch (erro) {
+    console.error("ERRO AO EDITAR INSCRIÇÃO:", erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "Não foi possível atualizar a inscrição no D1." }, 500);
+  }
+}
+
 async function obterDetalheInscricao(request, env) {
   const body = await request.json();
   const admin = await validarSessao(body.token, env);
@@ -3987,6 +4051,10 @@ export default {
         if (acessoNegado) return acessoNegado;
         const body = await request.json().catch(() => ({}));
         return await alterarPagamentoInscricaoD1(env,body);
+      }
+
+      if (url.pathname === "/admin/registration-edit" && request.method === "POST") {
+        return await editarInscricaoD1(request, env);
       }
 
       if (url.pathname === "/admin/registration-detail" && request.method === "POST") {
