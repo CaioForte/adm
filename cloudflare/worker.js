@@ -1675,6 +1675,9 @@ async function cadastrarInscricaoD1(request, env) {
     const composicao = normalizarTexto(categoria.composition);
     const sexos = atletas.map(a => a.sexo);
 
+    if (composicao.includes("MASCULINA") && atletas[0].sexo !== "MASCULINO") {
+      return resposta({sucesso:false,mensagem:"Esta categoria exige dois atletas do sexo masculino. Confira o sexo do Atleta 1."},400);
+    }
     if (atletas[1].sexo && composicao.includes("MASCULINA") &&
         !sexos.every(s => s === "MASCULINO")) {
       return resposta({
@@ -1683,6 +1686,9 @@ async function cadastrarInscricaoD1(request, env) {
       }, 400);
     }
 
+    if (composicao.includes("FEMININA") && atletas[0].sexo !== "FEMININO") {
+      return resposta({sucesso:false,mensagem:"Esta categoria exige duas atletas do sexo feminino. Confira o sexo do Atleta 1."},400);
+    }
     if (atletas[1].sexo && composicao.includes("FEMININA") &&
         !sexos.every(s => s === "FEMININO")) {
       return resposta({
