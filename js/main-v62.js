@@ -8030,202 +8030,115 @@ renderizarUltimosLancamentos_(
 
 function abrirDespesasPagas_() {
 
-  const modal =
-    document.getElementById(
-      "paidExpensesModal"
-    );
+  const modal = document.getElementById("paidExpensesModal");
+  const lista = document.getElementById("paidExpensesList");
+  const totalEl = document.getElementById("paidExpensesModalTotal");
 
-  const lista =
-    document.getElementById(
-      "paidExpensesList"
-    );
+  if (!modal || !lista || !totalEl) return;
 
-  const totalEl =
-    document.getElementById(
-      "paidExpensesModalTotal"
-    );
+  const formatarData = valor => {
+    const texto = String(valor || "");
+    const match = texto.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : "-";
+  };
 
-  if (!modal || !lista || !totalEl) {
-    return;
-  }
+  // Cada item representa uma baixa registrada em expense_payments.
+  const grupos = despesas
+    .map(despesa => {
+      const pagamentos = (Array.isArray(despesa.pagamentos) ? despesa.pagamentos : [])
+        .map(pagamento => ({
+          ...pagamento,
+          valor: Number(pagamento.valor || 0)
+        }))
+        .sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
 
+      const totalPago = pagamentos.reduce((soma, pagamento) => soma + pagamento.valor, 0);
 
-  const pagas =
-    despesas.filter(
-      despesa =>
-        String(
-          despesa.status || ""
-        )
-          .trim()
-          .toLowerCase() ===
-        "pago"
-    );
+      return { despesa, pagamentos, totalPago };
+    })
+    .filter(grupo => grupo.pagamentos.length > 0)
+    .sort((a, b) => Number(b.despesa.numero || 0) - Number(a.despesa.numero || 0));
 
+  const todosPagamentos = grupos.flatMap(grupo => grupo.pagamentos);
+  const totalPagoGeral = todosPagamentos.reduce((soma, pagamento) => soma + pagamento.valor, 0);
 
-  const total =
-    pagas.reduce(
-      (soma, despesa) =>
-        soma +
-        Number(
-          despesa.valor || 0
-        ),
-      0
-    );
+  totalEl.textContent = moeda(totalPagoGeral);
 
-
-  totalEl.textContent =
-    moeda(total);
-
-
-  if (!pagas.length) {
-
+  if (!todosPagamentos.length) {
     lista.innerHTML = `
-      <div
-        style="
-          padding:35px 20px;
-          text-align:center;
-          color:#888;
-        "
-      >
-        Nenhuma despesa paga para este evento.
+      <div style="padding:35px 20px;text-align:center;color:#888;">
+        Nenhum pagamento registrado para este evento.
       </div>
     `;
-
   } else {
+    const resumo = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:18px;">
+        <div style="padding:14px 16px;border:1px solid #dce8d9;border-radius:12px;background:#f5faf3;">
+          <small style="display:block;color:#71806e;font-size:10px;font-weight:800;text-transform:uppercase;">Total pago</small>
+          <strong style="display:block;margin-top:5px;color:#287a2b;font-size:20px;">${moeda(totalPagoGeral)}</strong>
+        </div>
+        <div style="padding:14px 16px;border:1px solid #e1e5e2;border-radius:12px;background:#fafbfa;">
+          <small style="display:block;color:#7c8781;font-size:10px;font-weight:800;text-transform:uppercase;">Lançamentos</small>
+          <strong style="display:block;margin-top:5px;color:#172126;font-size:20px;">${todosPagamentos.length}</strong>
+        </div>
+        <div style="padding:14px 16px;border:1px solid #e1e5e2;border-radius:12px;background:#fafbfa;">
+          <small style="display:block;color:#7c8781;font-size:10px;font-weight:800;text-transform:uppercase;">Despesas com pagamento</small>
+          <strong style="display:block;margin-top:5px;color:#172126;font-size:20px;">${grupos.length}</strong>
+        </div>
+      </div>
+      <p style="margin:0 0 14px;color:#77817b;font-size:12px;">
+        Relatório de baixas financeiras. Cada lançamento abaixo corresponde a um pagamento registrado, inclusive pagamentos parciais.
+      </p>
+    `;
 
-    lista.innerHTML =
-      pagas
-        .map(despesa => {
+    const detalhes = grupos.map(({ despesa, pagamentos, totalPago }) => {
+      const numero = String(despesa.numero || "").padStart(3, "0");
+      const valorTotal = Number(despesa.valor || 0);
+      const saldo = Math.max(0, valorTotal - totalPago);
+      const quitada = valorTotal > 0 && saldo <= 0.009;
 
-          const numero =
-            String(
-              despesa.numero || ""
-            )
-              .padStart(
-                3,
-                "0"
-              );
+      const linhasPagamentos = pagamentos.map(pagamento => `
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;padding:11px 0;border-top:1px solid #edf0ed;">
+          <div style="min-width:0;">
+            <strong style="display:block;font-size:13px;color:#26312b;">${esc(formatarData(pagamento.data))} · ${esc(pagamento.forma || "Forma não informada")}</strong>
+            ${pagamento.observacao ? `<span style="display:block;margin-top:4px;color:#7c8781;font-size:11px;">${esc(pagamento.observacao)}</span>` : ""}
+          </div>
+          <strong style="white-space:nowrap;color:#287a2b;font-size:14px;">${moeda(pagamento.valor)}</strong>
+        </div>
+      `).join("");
 
-
-          const valor =
-            moeda(
-              despesa.valor
-            );
-
-
-          let dataFormatada =
-            "-";
-
-          const valorData =
-            String(
-              despesa.dataPagamento || ""
-            );
-
-          const match =
-            valorData.match(
-              /^(\d{4})-(\d{2})-(\d{2})/
-            );
-
-          if (match) {
-
-            dataFormatada =
-              `${match[3]}/${match[2]}/${match[1]}`;
-
-          }
-
-
-          return `
-            <div
-              style="
-                padding:16px 18px;
-                border:1px solid #e1e5e2;
-                border-radius:12px;
-                background:#fafbfa;
-                display:flex;
-                justify-content:space-between;
-                gap:16px;
-                align-items:center;
-                flex-wrap:wrap;
-              "
-            >
-
-              <div style="min-width:0;">
-
-                <strong
-                  style="
-                    display:block;
-                    margin-bottom:5px;
-                    font-size:14px;
-                  "
-                >
-                  #${numero}
-                  ·
-                  ${esc(
-                    despesa.nome || "-"
-                  )}
-                </strong>
-
-                <span
-                  style="
-                    display:block;
-                    font-size:12px;
-                    color:#7c8781;
-                  "
-                >
-                  ${esc(
-                    despesa.fornecedorEmpresa ||
-                    "-"
-                  )}
-                </span>
-
-                <span
-                  style="
-                    display:block;
-                    margin-top:4px;
-                    font-size:11px;
-                    color:#8a929d;
-                  "
-                >
-                  ${esc(
-                    despesa.formaPagamento ||
-                    "-"
-                  )}
-                  ·
-                  ${esc(
-                    dataFormatada
-                  )}
-                </span>
-
-              </div>
-
-
-              <strong
-                style="
-                  font-size:16px;
-                  white-space:nowrap;
-                  color:#348c2f;
-                "
-              >
-                ${valor}
-              </strong>
-
+      return `
+        <section style="margin-bottom:14px;padding:15px 17px;border:1px solid #e1e5e2;border-radius:13px;background:#fff;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+            <div style="min-width:0;">
+              <strong style="display:block;font-size:14px;color:#172126;">#${numero} · ${esc(despesa.nome || "Despesa sem descrição")}</strong>
+              <span style="display:block;margin-top:4px;color:#7c8781;font-size:12px;">Fornecedor: ${esc(despesa.fornecedorEmpresa || "-")}</span>
             </div>
-          `;
+            <span style="padding:5px 9px;border-radius:20px;background:${quitada ? "#edf7eb" : "#fff6e5"};color:${quitada ? "#287a2b" : "#9a6a13"};font-size:10px;font-weight:800;">
+              ${quitada ? "QUITADA" : "PAGAMENTO PARCIAL"}
+            </span>
+          </div>
 
-        })
-        .join("");
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;margin:13px 0 5px;">
+            <div><small style="display:block;color:#87918a;font-size:10px;text-transform:uppercase;">Valor da despesa</small><strong style="font-size:13px;color:#26312b;">${moeda(valorTotal)}</strong></div>
+            <div><small style="display:block;color:#87918a;font-size:10px;text-transform:uppercase;">Total pago</small><strong style="font-size:13px;color:#287a2b;">${moeda(totalPago)}</strong></div>
+            <div><small style="display:block;color:#87918a;font-size:10px;text-transform:uppercase;">Saldo restante</small><strong style="font-size:13px;color:${saldo > 0.009 ? "#a56a13" : "#287a2b"};">${moeda(saldo)}</strong></div>
+          </div>
 
+          <div style="margin-top:10px;">
+            <small style="display:block;margin-bottom:3px;color:#87918a;font-size:10px;font-weight:800;text-transform:uppercase;">Histórico de pagamentos · ${pagamentos.length} lançamento(s)</small>
+            ${linhasPagamentos}
+          </div>
+        </section>
+      `;
+    }).join("");
+
+    lista.innerHTML = resumo + detalhes;
   }
 
-
   modal.hidden = false;
-
-  document.body.classList.add(
-    "modal-open"
-  );
-
+  document.body.classList.add("modal-open");
 }
-
 
 function fecharDespesasPagas_() {
 
