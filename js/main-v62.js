@@ -5,7 +5,7 @@ const API_URL =
 const GOOGLE_SCRIPT_URL = API_URL;
   
   const WORKER_API_URL =
-  "https://itaitinga-mtb-api.caio-ti.workers.dev";
+  "https://itaitinga-mtb-api.itaitingamtbrace.workers.dev";
 
 const SESSION_KEY = "mtbAdminSession";
 
