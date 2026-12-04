@@ -353,3 +353,13 @@ CREATE TABLE IF NOT EXISTS checklist_attachments (
   FOREIGN KEY (history_id) REFERENCES checklist_history(history_id)
 );
 CREATE INDEX IF NOT EXISTS idx_checklist_attachments_item ON checklist_attachments(checklist_item_id, created_at DESC);
+
+-- Controle de tentativas na consulta pública de inscrição por CPF.
+-- O IP é armazenado somente como hash SHA-256.
+CREATE TABLE IF NOT EXISTS public_registration_lookup_rate_limits (
+  ip_hash TEXT PRIMARY KEY,
+  window_started_at INTEGER NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0,
+  blocked_until INTEGER,
+  last_seen_at INTEGER NOT NULL
+);
