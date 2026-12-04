@@ -3880,6 +3880,90 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
   }catch(e){console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",e?.message||String(e));return resposta({sucesso:false,mensagem:e?.message||"Não foi possível concluir o cadastro do Atleta 2."},500);}
 }
 
+async function verificarLimiteConsultaCpf(request, env) {
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (!ip) {
+    return resposta({ sucesso: false, mensagem: "Não foi possível validar a origem da consulta. Tente novamente." }, 503);
+  }
+
+  const agora = Date.now();
+  const inicioJanela = agora - 60_000;
+  const bloqueioAte = agora + 5 * 60_000;
+
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+    const ipHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS public_registration_lookup_rate_limits (
+        ip_hash TEXT PRIMARY KEY,
+        window_started_at INTEGER NOT NULL,
+        request_count INTEGER NOT NULL DEFAULT 0,
+        blocked_until INTEGER,
+        last_seen_at INTEGER NOT NULL
+      )
+    `).run();
+
+    const limite = await env.DB.prepare(`
+      INSERT INTO public_registration_lookup_rate_limits
+        (ip_hash, window_started_at, request_count, blocked_until, last_seen_at)
+      VALUES (?, ?, 1, NULL, ?)
+      ON CONFLICT(ip_hash) DO UPDATE SET
+        request_count = CASE
+          WHEN public_registration_lookup_rate_limits.blocked_until > ?
+            THEN public_registration_lookup_rate_limits.request_count
+          WHEN public_registration_lookup_rate_limits.window_started_at <= ?
+            THEN 1
+          ELSE public_registration_lookup_rate_limits.request_count + 1
+        END,
+        window_started_at = CASE
+          WHEN public_registration_lookup_rate_limits.blocked_until > ?
+            THEN public_registration_lookup_rate_limits.window_started_at
+          WHEN public_registration_lookup_rate_limits.window_started_at <= ?
+            THEN ?
+          ELSE public_registration_lookup_rate_limits.window_started_at
+        END,
+        blocked_until = CASE
+          WHEN public_registration_lookup_rate_limits.blocked_until > ?
+            THEN public_registration_lookup_rate_limits.blocked_until
+          WHEN public_registration_lookup_rate_limits.window_started_at > ?
+            AND public_registration_lookup_rate_limits.request_count >= 5
+            THEN ?
+          ELSE NULL
+        END,
+        last_seen_at = ?
+      RETURNING request_count, blocked_until
+    `).bind(
+      ipHash, agora, agora,
+      agora, inicioJanela,
+      agora, inicioJanela, agora,
+      agora, inicioJanela, bloqueioAte,
+      agora
+    ).first();
+
+    if (Number(limite?.blocked_until || 0) > agora) {
+      const segundos = Math.max(1, Math.ceil((Number(limite.blocked_until) - agora) / 1000));
+      return resposta({
+        sucesso: false,
+        mensagem: "Limite de consultas atingido. Aguarde alguns minutos e tente novamente.",
+        retryAfter: segundos
+      }, 429);
+    }
+
+    // Remove registros de IPs que não consultam há mais de 24 horas.
+    if (agora % 60_000 < 1_000) {
+      await env.DB.prepare(
+        "DELETE FROM public_registration_lookup_rate_limits WHERE last_seen_at < ?"
+      ).bind(agora - 24 * 60 * 60_000).run();
+    }
+
+    return null;
+  } catch (erro) {
+    console.error("ERRO AO APLICAR LIMITE DE CONSULTA POR CPF:", erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "Não foi possível realizar a consulta agora. Tente novamente em instantes." }, 503);
+  }
+}
+
 async function consultarInscricaoPublica(request, env) {
   try {
     const body=await request.json().catch(()=>({}));
@@ -4145,6 +4229,8 @@ export default {
       }
 
       if (url.pathname === "/public/registration-lookup" && request.method === "POST") {
+        const limiteConsulta = await verificarLimiteConsultaCpf(request, env);
+        if (limiteConsulta) return limiteConsulta;
         return await consultarInscricaoPublica(request, env);
       }
       if (url.pathname === "/public/registration-payment-option" && request.method === "POST") {
