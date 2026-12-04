@@ -1,14 +1,14 @@
 
 
+const ALLOWED_ORIGINS = new Set([
+  "https://itaitinga-mtb-inscricoes.pages.dev",
+  "https://adm.itaitingamtbrace.workers.dev"
+]);
+
 const CORS_HEADERS = {
-
-  "Access-Control-Allow-Origin": "*",
-
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Access-Control-Expose-Headers": "Content-Disposition"
-
 };
 
 
@@ -2155,7 +2155,7 @@ async function criarCheckoutInfinitePayWorker(env, dados) {
     items: [{ quantity: 1, price: Math.round(Number(dados.valor) * 100), description: `Inscrição ${nomeEvento} - ${dados.evento}` }],
     ...(Object.keys(customer).length ? { customer } : {}),
     ...(dados.validUntil ? { options: { valid_until: dados.validUntil, single_payment: true } } : {}),
-    webhook_url: `${new URL(env.WORKER_PUBLIC_URL || "https://itaitinga-mtb-api.caio-ti.workers.dev").origin}/webhooks/infinitepay`,
+    webhook_url: `${new URL(env.WORKER_PUBLIC_URL || "https://itaitinga-mtb-api.itaitingamtbrace.workers.dev").origin}/webhooks/infinitepay`,
     redirect_url: `${redirectBase}?inscricao=${encodeURIComponent(dados.numero)}&ref=${encodeURIComponent(dados.ref || "")}`
   };
   // Diagnóstico temporário: registra somente estrutura e metadados do payload.
@@ -3942,26 +3942,28 @@ async function consultarInscricaoPublica(request, env) {
 export default {
 
   async fetch(request, env) {
+    const origin = request.headers.get("Origin");
+    const aplicarCors = (response) => {
+      const headers = new Headers(response.headers);
+      if (origin && ALLOWED_ORIGINS.has(origin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
+        headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        headers.set("Access-Control-Expose-Headers", "Content-Disposition");
+      }
+      const vary = headers.get("Vary");
+      if (!vary) headers.set("Vary", "Origin");
+      else if (!vary.split(",").some(value => value.trim().toLowerCase() === "origin")) headers.set("Vary", vary + ", Origin");
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    };
 
     if (request.method === "OPTIONS") {
-
-      return new Response(null, {
-
-        status: 204,
-
-        headers: CORS_HEADERS
-
-      });
-
+      return aplicarCors(new Response(null, { status: 204, headers: CORS_HEADERS }));
     }
 
-
-
-    const url = new URL(request.url);
-
-
-
-    try {
+    const response = await (async () => {
+      const url = new URL(request.url);
+      try {
 
       if (url.pathname === "/public/event" && request.method === "GET") {
         const evento = String(url.searchParams.get("evento") || "").trim().toUpperCase();
@@ -4279,7 +4281,9 @@ export default {
       }, 500);
 
     }
+      })();
 
+    return aplicarCors(response);
   }
 
 };
