@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS events (
   name TEXT NOT NULL,
   type TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1,
+  whatsapp_group_url TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
