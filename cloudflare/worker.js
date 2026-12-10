@@ -433,7 +433,7 @@ async function gerenciarEventos(request, env) {
 
   const action = String(body.action || "listar");
   if (action === "listar") {
-    const r = await env.DB.prepare(`SELECT id, name, type, active, start_date, registration_end_date, event_date, maps_url, plate_start_number, last_plate_number, created_at FROM events ORDER BY created_at DESC, name`).all();
+    const r = await env.DB.prepare(`SELECT id, name, type, active, start_date, registration_end_date, event_date, maps_url, whatsapp_group_url, plate_start_number, last_plate_number, created_at FROM events ORDER BY created_at DESC, name`).all();
     return resposta({ sucesso: true, dados: { eventos: r.results || [] } });
   }
 
@@ -445,6 +445,7 @@ async function gerenciarEventos(request, env) {
     const encerramento = String(body.fimInscricoes || "").trim();
     const dataEvento = String(body.dataEvento || "").trim();
     const maps = String(body.mapsUrl || "").trim();
+    const whatsappGroupUrl = String(body.whatsappGroupUrl || "").trim();
     const numeroInicialPlaca = Number(body.numeroInicialPlaca ?? 1);
     if (!Number.isSafeInteger(numeroInicialPlaca) || numeroInicialPlaca < 1 || numeroInicialPlaca > 999999999) return resposta({ sucesso: false, mensagem: "Informe um número inicial de placa entre 1 e 999.999.999." }, 400);
     if (!/^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(id)) return resposta({ sucesso: false, mensagem: "O código deve ter de 3 a 40 caracteres: letras, números, hífen ou underline." }, 400);
@@ -454,12 +455,13 @@ if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(inicio) || instanteDataHoraEvento(in
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(encerramento) || instanteDataHoraEvento(encerramento, true) === null) return resposta({ sucesso: false, mensagem: "Informe uma data e hora válidas para o encerramento das inscrições." }, 400);
     if (instanteDataHoraEvento(encerramento, true) <= instanteDataHoraEvento(inicio)) return resposta({ sucesso: false, mensagem: "O encerramento das inscrições deve ser posterior à abertura." }, 400);
     if (maps && !/^https:\/\//i.test(maps)) return resposta({ sucesso: false, mensagem: "O link do Google Maps deve começar com https://." }, 400);
+    if (whatsappGroupUrl && !/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+(?:[/?#].*)?$/i.test(whatsappGroupUrl)) return resposta({ sucesso: false, mensagem: "Informe um link válido de convite para o grupo do WhatsApp (https://chat.whatsapp.com/...)." }, 400);
 
     if (action === "criar") {
       const existe = await env.DB.prepare(`SELECT id FROM events WHERE id = ?`).bind(id).first();
       if (existe) return resposta({ sucesso: false, mensagem: "Já existe um evento com esse código." }, 409);
-      await env.DB.prepare(`INSERT INTO events (id, name, type, active, start_date, registration_end_date, event_date, maps_url, plate_start_number, last_plate_number, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
-        .bind(id, nome, tipo, inicio || null, encerramento || null, dataEvento || null, maps || null, numeroInicialPlaca, numeroInicialPlaca - 1).run();
+      await env.DB.prepare(`INSERT INTO events (id, name, type, active, start_date, registration_end_date, event_date, maps_url, whatsapp_group_url, plate_start_number, last_plate_number, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
+        .bind(id, nome, tipo, inicio || null, encerramento || null, dataEvento || null, maps || null, whatsappGroupUrl || null, numeroInicialPlaca, numeroInicialPlaca - 1).run();
       return resposta({ sucesso: true, dados: { id } });
     }
 
@@ -467,11 +469,11 @@ if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(inicio) || instanteDataHoraEvento(in
     if (!originalId) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
     if (id !== originalId) return resposta({ sucesso: false, mensagem: "O código do evento não pode ser alterado depois da criação, pois identifica inscrições e dados vinculados." }, 400);
     const result = await env.DB.prepare(`UPDATE events
-      SET name = ?, type = ?, start_date = ?, registration_end_date = ?, event_date = ?, maps_url = ?,
+      SET name = ?, type = ?, start_date = ?, registration_end_date = ?, event_date = ?, maps_url = ?, whatsapp_group_url = ?,
           plate_start_number = CASE WHEN last_plate_number = plate_start_number - 1 THEN ? ELSE plate_start_number END,
           last_plate_number = CASE WHEN last_plate_number = plate_start_number - 1 THEN ? - 1 ELSE last_plate_number END
       WHERE id = ?`)
-      .bind(nome, tipo, inicio || null, encerramento || null, dataEvento || null, maps || null, numeroInicialPlaca, numeroInicialPlaca, originalId).run();
+      .bind(nome, tipo, inicio || null, encerramento || null, dataEvento || null, maps || null, whatsappGroupUrl || null, numeroInicialPlaca, numeroInicialPlaca, originalId).run();
     if (!result.meta?.changes) return resposta({ sucesso: false, mensagem: "Evento não encontrado." }, 404);
     return resposta({ sucesso: true, dados: { id: originalId } });
   }
@@ -4052,7 +4054,7 @@ export default {
       if (url.pathname === "/public/event" && request.method === "GET") {
         const evento = String(url.searchParams.get("evento") || "").trim().toUpperCase();
         if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
-        const eventoAtivo = await env.DB.prepare("SELECT id, name, start_date, registration_end_date, event_date, maps_url FROM events WHERE id = ? AND active = 1 LIMIT 1").bind(evento).first();
+        const eventoAtivo = await env.DB.prepare("SELECT id, name, start_date, registration_end_date, event_date, maps_url, whatsapp_group_url FROM events WHERE id = ? AND active = 1 LIMIT 1").bind(evento).first();
         if (!eventoAtivo) return resposta({ sucesso: false, mensagem: "Evento não encontrado ou inativo." }, 404);
         return resposta({ sucesso: true, dados: { evento: eventoAtivo } });
       }
