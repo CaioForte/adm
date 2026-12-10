@@ -8759,6 +8759,7 @@ function abrirModalEvento_(id = null) {
   plateStart.required = !placaJaUtilizada;
   plateStart.title = placaJaUtilizada ? "A numeração já começou e não pode ser reiniciada." : "Pode ser alterado enquanto nenhuma placa tiver sido atribuída.";
   document.getElementById("eventMapsUrl").value = eventoEmEdicao_?.maps_url || "";
+  document.getElementById("eventWhatsappGroupUrl").value = eventoEmEdicao_?.whatsapp_group_url || "";
   eventModal_.hidden = false;
   document.body.classList.add("modal-open");
   setTimeout(() => document.getElementById("eventName")?.focus(), 40);
@@ -8793,6 +8794,7 @@ eventForm_?.addEventListener("submit", async e => {
     fimInscricoes: document.getElementById("eventEndDate").value,
     dataEvento: document.getElementById("eventDate").value,
     mapsUrl: document.getElementById("eventMapsUrl").value.trim(),
+    whatsappGroupUrl: document.getElementById("eventWhatsappGroupUrl").value.trim(),
     numeroInicialPlaca: Number(document.getElementById("eventPlateStart").value)
   };
   const botao = document.getElementById("saveEvent"); botao.disabled = true;
