@@ -1663,7 +1663,7 @@ async function cadastrarInscricaoD1(request, env) {
   }
 
   for (const atleta of atletas) {
-    if (categoriaDupla && atleta.indice === 2) {
+    if (isPublic && categoriaDupla && atleta.indice === 2) {
       if (!atleta.nome || !/^\d{11}$/.test(atleta.cpf) || !validarCpfWorker(atleta.cpf)) {
         return resposta({sucesso:false,mensagem:"Informe o nome e um CPF válido do Atleta 2."},400);
       }
@@ -1678,7 +1678,7 @@ async function cadastrarInscricaoD1(request, env) {
       }, 400);
     }
 
-    if (categoriaDupla && atleta.indice === 1 && !atleta.sexo) {
+    if (categoriaDupla && (!isPublic || atleta.indice === 1) && !atleta.sexo) {
       return resposta({
         sucesso: false,
         mensagem: `Informe o sexo do atleta ${atleta.indice}.`
@@ -1808,7 +1808,7 @@ async function cadastrarInscricaoD1(request, env) {
 
   for (const atleta of atletas) {
     // O Atleta 2 terá cadastro e documentos concluídos depois, pela consulta de CPF.
-    if (categoriaDupla && atleta.indice === 2) continue;
+    if (isPublic && categoriaDupla && atleta.indice === 2) continue;
     const porTipo = new Map(
       atleta.documentos.map(d => [
         String(d.tipo || "").trim().toUpperCase(), d
@@ -1924,7 +1924,7 @@ async function cadastrarInscricaoD1(request, env) {
       // O valor integral fica apenas no primeiro atleta para não duplicar
       // a arrecadação nas consultas financeiras existentes.
       const valorAtleta = atleta.indice === 1 ? valorCentavos : 0;
-      const cadastroCompleto = !categoriaDupla || atleta.indice === 1;
+      const cadastroCompleto = !categoriaDupla || atleta.indice === 1 || !isPublic;
 
       await env.DB.prepare(`
         INSERT INTO registrations (
@@ -1965,7 +1965,7 @@ async function cadastrarInscricaoD1(request, env) {
       const arquivos = [];
 
       // Os documentos do Atleta 2 serão recebidos somente na conclusão do cadastro.
-      if (categoriaDupla && atleta.indice === 2) {
+      if (isPublic && categoriaDupla && atleta.indice === 2) {
         registros.push({
           id,numeroInscricao,numeroPlaca,nome:atleta.nome,cpf:atleta.cpfOriginal,
           email:"",telefone:"",sexo:"",valor:0,arquivos:[]
