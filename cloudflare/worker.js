@@ -2750,27 +2750,42 @@ async function editarInscricaoD1(request, env) {
       atual.id, evento
     );
 
-    if (atual.pair_id && cortesiaSolicitada) {
-      // Aplica cortesia aos dois atletas. O status só é confirmado para quem
-      // já concluiu os dados cadastrais; o Atleta 2 confirma ao completar o cadastro.
+    if (atual.pair_id) {
+      // Mantém o valor financeiro integral somente no Atleta 1.
+      // Cortesia e pagamento são aplicados ao grupo inteiro.
       const atualizarDupla = env.DB.prepare(`
         UPDATE registrations
-        SET amount_cents = 0,
-            is_courtesy = 1,
-            payment_status = 'PAGO',
-            registration_status = CASE
-              WHEN TRIM(COALESCE(email,'')) <> ''
-               AND TRIM(COALESCE(phone,'')) <> ''
-               AND TRIM(COALESCE(birth_date,'')) <> ''
-               AND TRIM(COALESCE(sex,'')) <> ''
-               AND TRIM(COALESCE(state,'')) <> ''
-               AND TRIM(COALESCE(city,'')) <> ''
-              THEN 'CONFIRMADO'
-              ELSE 'PENDENTE'
+        SET amount_cents = CASE
+              WHEN ? = 1 THEN 0
+              WHEN registration_number LIKE '%-1' THEN ?
+              ELSE 0
+            END,
+            is_courtesy = ?,
+            payment_status = CASE WHEN ? = 1 THEN 'PAGO' ELSE payment_status END,
+            registration_status = CASE WHEN ? = 1 THEN
+              CASE
+                WHEN TRIM(COALESCE(email,'')) <> ''
+                 AND TRIM(COALESCE(phone,'')) <> ''
+                 AND TRIM(COALESCE(birth_date,'')) <> ''
+                 AND TRIM(COALESCE(sex,'')) <> ''
+                 AND TRIM(COALESCE(state,'')) <> ''
+                 AND TRIM(COALESCE(city,'')) <> ''
+                THEN 'CONFIRMADO'
+                ELSE 'PENDENTE'
+              END
+              ELSE registration_status
             END,
             updated_at = CURRENT_TIMESTAMP
         WHERE event_id = ? AND pair_id = ?
-      `).bind(evento, atual.pair_id);
+      `).bind(
+        cortesiaSolicitada ? 1 : 0,
+        Math.round(valor * 100),
+        cortesiaSolicitada ? 1 : 0,
+        cortesiaSolicitada ? 1 : 0,
+        cortesiaSolicitada ? 1 : 0,
+        evento,
+        atual.pair_id
+      );
       await env.DB.batch([atualizarAtleta, atualizarDupla]);
     } else {
       await atualizarAtleta.run();
