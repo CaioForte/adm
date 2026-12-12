@@ -2729,7 +2729,9 @@ async function editarInscricaoD1(request, env) {
     return resposta({ sucesso: false, mensagem: "Não é possível alterar a condição de cortesia de uma inscrição com pagamento real confirmado." }, 409);
   }
 
-  const categoriaExiste = await env.DB.prepare("SELECT id FROM categories WHERE event_id = ? AND lower(name) = lower(?) LIMIT 1").bind(evento, categoria).first();
+  const categoriaExiste = await env.DB.prepare(
+    "SELECT id, route_id, is_local, participation_type FROM categories WHERE event_id = ? AND lower(name) = lower(?) LIMIT 1"
+  ).bind(evento, categoria).first();
   if (!categoriaExiste) return resposta({ sucesso: false, mensagem: "A categoria selecionada não pertence a este evento." }, 400);
   if (atual.pair_id && String(atual.category_name || "").toLowerCase() !== categoria.toLowerCase()) {
     return resposta({ sucesso: false, mensagem: "Esta inscrição pertence a uma dupla. Para preservar a categoria compartilhada, não é possível alterar a categoria de apenas um atleta." }, 409);
@@ -2739,60 +2741,39 @@ async function editarInscricaoD1(request, env) {
   if (cpfDuplicado) return resposta({ sucesso: false, mensagem: "Este CPF já está vinculado a outra inscrição neste evento." }, 409);
 
   try {
-    // Recupera o preço histórico do lote ao retirar uma cortesia.
+    // Recalcula o preço quando a categoria muda ou quando uma cortesia é retirada.
+    // Usa o lote associado à inscrição; para registros antigos sem batch_id,
+    // recupera o lote vigente na data original da inscrição.
     let valorRestauradoCentavos = Math.round(valor * 100);
-    if (removendoCortesia) {
-      const categoriaPreco = await env.DB.prepare(
-        "SELECT route_id, is_local, participation_type FROM categories WHERE id=? AND event_id=? LIMIT 1"
-      ).bind(atual.category_id, evento).first();
-      const dataReferencia = String(atual.created_at || "").slice(0, 10);
+    const categoriaMudou = String(atual.category_id || "") !== String(categoriaExiste.id);
+    const precisaRecalcularPreco = categoriaMudou || removendoCortesia;
+    if (precisaRecalcularPreco) {
       let lotePreco = null;
       if (atual.batch_id) {
-        lotePreco = await env.DB.prepare(
-          "SELECT id,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents FROM batches WHERE id=? AND event_id=? LIMIT 1"
-        ).bind(atual.batch_id, evento).first();
+        lotePreco = await env.DB.prepare("SELECT id,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents FROM batches WHERE id=? AND event_id=? LIMIT 1").bind(atual.batch_id, evento).first();
       }
+      const dataReferencia = String(atual.created_at || "").slice(0, 10);
       if (!lotePreco && /^\\d{4}-\\d{2}-\\d{2}$/.test(dataReferencia)) {
-        lotePreco = await env.DB.prepare(`
-          SELECT id,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents
-          FROM batches WHERE event_id=? AND date(start_date)<=date(?) AND date(end_date)>=date(?)
-          ORDER BY date(start_date) DESC,created_at DESC LIMIT 1
-        `).bind(evento, dataReferencia, dataReferencia).first();
+        lotePreco = await env.DB.prepare("SELECT id,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents FROM batches WHERE event_id=? AND date(start_date)<=date(?) AND date(end_date)>=date(?) ORDER BY date(start_date) DESC,created_at DESC LIMIT 1").bind(evento, dataReferencia, dataReferencia).first();
       }
-      if (!lotePreco) {
-        const hoje = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-        lotePreco = await env.DB.prepare(`
-          SELECT id,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents
-          FROM batches WHERE event_id=? AND active=1 AND date(start_date)<=date(?) AND date(end_date)>=date(?)
-          ORDER BY date(start_date) DESC,created_at DESC LIMIT 1
-        `).bind(evento, hoje, hoje).first();
-      }
-      if (!lotePreco) return resposta({sucesso:false,mensagem:"Não foi possível recuperar o valor: lote original não localizado."},409);
+      if (!lotePreco) return resposta({sucesso:false,mensagem:"Não foi possível calcular o valor: lote da inscrição não localizado. Verifique o lote antes de alterar a categoria."},409);
       let tabelaPreco = lotePreco;
-      if (categoriaPreco?.route_id) {
-        const porPercurso = await env.DB.prepare(
-          "SELECT general_amount_cents,local_amount_cents,double_amount_cents FROM batch_route_prices WHERE batch_id=? AND route_id=? AND event_id=? LIMIT 1"
-        ).bind(lotePreco.id, categoriaPreco.route_id, evento).first();
-        if (!porPercurso) {
-          return resposta({sucesso:false,mensagem:"O lote original não possui preço configurado para o percurso desta categoria."},409);
-        }
+      if (categoriaExiste.route_id) {
+        const porPercurso = await env.DB.prepare("SELECT general_amount_cents,local_amount_cents,double_amount_cents FROM batch_route_prices WHERE batch_id=? AND route_id=? AND event_id=? LIMIT 1").bind(lotePreco.id, categoriaExiste.route_id, evento).first();
+        if (!porPercurso) return resposta({sucesso:false,mensagem:"O lote selecionado não possui preço configurado para o percurso da nova categoria."},409);
         tabelaPreco = porPercurso;
       }
-      const tipoDupla = Boolean(atual.pair_id) || String(categoriaPreco?.participation_type || "").toUpperCase()==="DUPLA";
+      const tipoDupla = Boolean(atual.pair_id) || String(categoriaExiste.participation_type || "").toUpperCase()==="DUPLA";
       valorRestauradoCentavos = tipoDupla
         ? Number(tabelaPreco.double_amount_cents ?? tabelaPreco.general_amount_cents ?? lotePreco.amount_cents ?? 0)
-        : (Number(categoriaPreco?.is_local || 0)===1
-            ? Number(tabelaPreco.local_amount_cents ?? tabelaPreco.general_amount_cents ?? lotePreco.amount_cents ?? 0)
-            : Number(tabelaPreco.general_amount_cents ?? lotePreco.amount_cents ?? 0));
-      if (!Number.isFinite(valorRestauradoCentavos) || valorRestauradoCentavos<=0) {
-        return resposta({sucesso:false,mensagem:"O lote localizado não possui um valor válido para esta inscrição."},409);
-      }
+        : (Number(categoriaExiste.is_local || 0)===1 ? Number(tabelaPreco.local_amount_cents ?? tabelaPreco.general_amount_cents ?? lotePreco.amount_cents ?? 0) : Number(tabelaPreco.general_amount_cents ?? lotePreco.amount_cents ?? 0));
+      if (!Number.isFinite(valorRestauradoCentavos) || valorRestauradoCentavos<=0) return resposta({sucesso:false,mensagem:"O lote não possui um valor válido configurado para a categoria selecionada."},409);
     }
 
     const atualizarAtleta = env.DB.prepare(`
       UPDATE registrations
       SET name = ?, cpf = ?, cpf_normalized = ?, email = ?, phone = ?,
-          category_name = ?, amount_cents = ?, is_courtesy = ?, notes = ?,
+          category_id = ?, category_name = ?, amount_cents = ?, is_courtesy = ?, notes = ?,
           payment_status = CASE
             WHEN ? = 1 THEN 'PAGO'
             WHEN ? = 1 THEN 'PENDENTE'
@@ -2812,8 +2793,8 @@ async function editarInscricaoD1(request, env) {
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND event_id = ?
     `).bind(
-      nome, cpf, cpf, email, telefone, categoria,
-      cortesiaSolicitada ? 0 : (removendoCortesia ? valorRestauradoCentavos : Math.round(valor * 100)),
+      nome, cpf, cpf, email, telefone, categoriaExiste.id, categoria,
+      cortesiaSolicitada ? 0 : (precisaRecalcularPreco ? valorRestauradoCentavos : Math.round(valor * 100)),
       cortesiaSolicitada ? 1 : 0,
       observacao,
       cortesiaSolicitada ? 1 : 0,
