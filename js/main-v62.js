@@ -1332,6 +1332,24 @@ async function carregarInscricoes() {
 }
 
 
+// Atualização manual da lista sem recarregar a página.
+document.getElementById("refreshRegistrationsBtn")?.addEventListener("click", async function () {
+  const button = this;
+  if (button.disabled) return;
+
+  const textoOriginal = button.textContent;
+  button.disabled = true;
+  button.textContent = "↻ ATUALIZANDO...";
+
+  try {
+    await carregarInscricoes();
+  } finally {
+    button.disabled = false;
+    button.textContent = textoOriginal;
+  }
+});
+
+
 function render() {
 
   const body =
