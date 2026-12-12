@@ -360,6 +360,17 @@ async function apiPost(
     return j.dados;
   }
 
+  if (action === "concederDesconto") {
+    const r = await fetch(`${WORKER_API_URL}/admin/registration-discount`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const j = await r.json();
+    if (!r.ok || !j.sucesso) throw Error(j.mensagem || "Não foi possível conceder o desconto.");
+    return j.dados;
+  }
+
   if (action === "cadastrarInscricao") {
     const r = await fetch(`${WORKER_API_URL}/admin/registrations`, {
       method: "POST",
@@ -5871,6 +5882,22 @@ document
 
   setDetail("dValor", moeda(Number(x.valor || 0)));
   setDetail("dDataInscricao", valor(x, "dataInscricao"));
+  const descontoBtn = document.getElementById("discountAction");
+  const podeConcederDesconto = String(valor(x, "pagamento")).toUpperCase() !== "PAGO" && !Boolean(x.cortesia) && Number(x.valorGrupo ?? x.valor ?? 0) > 0;
+  if (descontoBtn) {
+    descontoBtn.disabled = !podeConcederDesconto;
+    descontoBtn.title = podeConcederDesconto ? "Conceder desconto e gerar um novo checkout." : "Disponível somente para inscrições pendentes que não sejam cortesia.";
+  }
+  const historicoDescontos = Array.isArray(x.historicoDescontos) ? x.historicoDescontos : [];
+  const historicoSection = document.getElementById("discountHistorySection");
+  const historicoEl = document.getElementById("dDiscountHistory");
+  if (historicoSection && historicoEl) {
+    historicoSection.hidden = historicoDescontos.length === 0;
+    historicoEl.innerHTML = historicoDescontos.map(d => {
+      const tipoLabel = d.tipo === "PERCENTUAL" ? Number(d.valorInformado).toLocaleString("pt-BR") + "%" : moeda(Number(d.valorInformado));
+      return '<div class="file-item"><div><strong>' + esc(moeda(d.valorDesconto)) + ' de desconto (' + esc(tipoLabel) + ')</strong><small>' + esc(d.motivo) + '<br>Concedido por ' + esc(d.administrador) + ' em ' + esc(d.data || "—") + '<br>De ' + esc(moeda(d.valorOriginal)) + ' para ' + esc(moeda(d.valorFinal)) + '</small></div></div>';
+    }).join("");
+  }
   setDetail("dOrderNsu", valor(x, "orderNsu", "order_nsu"));
   setDetail("dFormaPagamento", valor(x, "formaPagamento", "forma_pagamento"));
   setDetail("dTransactionNsu", valor(x, "transactionNsu", "transaction_nsu"));
@@ -7109,6 +7136,85 @@ document.getElementById("editCortesia")?.addEventListener("change", () => {
   }
 });
 
+function atualizarPreviaDesconto_() {
+  const preview = document.getElementById("discountPreview");
+  const input = document.getElementById("discountValue");
+  const tipo = document.getElementById("discountType")?.value || "VALOR";
+  const base = Number(inscricaoAtual?.valorGrupo ?? inscricaoAtual?.valor ?? 0);
+  const informado = Number(String(input?.value || "").replace(",", "."));
+  const desconto = tipo === "PERCENTUAL" ? base * informado / 100 : informado;
+  const descontoArredondado = Math.round(desconto * 100) / 100;
+  const final = Math.round((base - descontoArredondado) * 100) / 100;
+  const valido = Number.isFinite(informado) && informado > 0 && descontoArredondado > 0 && final > 0 && (tipo !== "PERCENTUAL" || informado < 100);
+  if (preview) {
+    preview.innerHTML = valido
+      ? '<small>SIMULAÇÃO</small><b>Valor atual: ' + esc(moeda(base)) + ' · Desconto: ' + esc(moeda(descontoArredondado)) + ' · Novo valor: ' + esc(moeda(final)) + '</b>'
+      : '<small>SIMULAÇÃO</small><b>Informe um desconto válido, menor que o valor atual (' + esc(moeda(base)) + ').</b>';
+  }
+  const btn = document.getElementById("applyDiscountAction");
+  if (btn) btn.disabled = !valido || !String(document.getElementById("discountReason")?.value || "").trim();
+}
+document.getElementById("discountAction")?.addEventListener("click", () => {
+  if (!inscricaoAtual) return;
+  document.getElementById("discountPanel").hidden = false;
+  document.getElementById("discountType").value = "VALOR";
+  document.getElementById("discountValue").value = "";
+  document.getElementById("discountReason").value = "";
+  document.getElementById("discountAction").disabled = true;
+  atualizarPreviaDesconto_();
+  document.getElementById("discountPanel").scrollIntoView({behavior:"smooth",block:"nearest"});
+});
+document.getElementById("cancelDiscountAction")?.addEventListener("click", () => {
+  document.getElementById("discountPanel").hidden = true;
+  document.getElementById("discountAction").disabled = false;
+});
+["discountType","discountValue","discountReason"].forEach(id => {
+  document.getElementById(id)?.addEventListener("input", atualizarPreviaDesconto_);
+  document.getElementById(id)?.addEventListener("change", atualizarPreviaDesconto_);
+});
+document.getElementById("applyDiscountAction")?.addEventListener("click", async () => {
+  if (!inscricaoAtual) return;
+  const sessao = getSession() || {};
+  if (!sessao.token) { showLogin(); return; }
+  const tipo = document.getElementById("discountType").value;
+  const valorDesconto = Number(String(document.getElementById("discountValue").value || "").replace(",", "."));
+  const motivo = document.getElementById("discountReason").value.trim();
+  if (!motivo) {
+    notificar("warning","MOTIVO OBRIGATÓRIO","Informe o motivo para conceder o desconto.");
+    return;
+  }
+  if (!confirm("Confirmar o desconto? O checkout anterior será substituído e um novo link de pagamento será gerado.")) return;
+  const btn = document.getElementById("applyDiscountAction");
+  const textoOriginal = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "APLICANDO DESCONTO...";
+  try {
+    const id = valor(inscricaoAtual,"numeroInscricao","numero");
+    const atualizado = await apiPost("concederDesconto",{
+      token:sessao.token,
+      evento:inscricaoAtual.evento || EVENTO_ATUAL,
+      id:id,
+      tipo:tipo,
+      valor:valorDesconto,
+      motivo:motivo
+    });
+    inscricaoAtual = atualizado;
+    preencherDetalhes(atualizado);
+    document.getElementById("discountPanel").hidden = true;
+    notificar("success","DESCONTO CONCEDIDO","O novo valor foi registrado e o checkout atualizado.");
+    await carregarInscricoes();
+    await carregarDashboard();
+  } catch(e) {
+    notificar("error","ERRO AO CONCEDER DESCONTO",e.message || "Não foi possível aplicar o desconto.");
+  } finally {
+    btn.textContent = textoOriginal;
+    btn.disabled = false;
+    document.getElementById("discountAction").disabled =
+      String(valor(inscricaoAtual || {},"pagamento")).toUpperCase() === "PAGO" ||
+      Boolean(inscricaoAtual?.cortesia) ||
+      Number(inscricaoAtual?.valorGrupo ?? inscricaoAtual?.valor ?? 0) <= 0;
+  }
+});
 document
   .getElementById("editAction")
   .onclick = abrirEdicao;
