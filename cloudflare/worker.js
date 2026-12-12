@@ -2693,7 +2693,7 @@ async function editarInscricaoD1(request, env) {
   if (observacao.length > 2000) return resposta({ sucesso: false, mensagem: "A observação deve ter até 2.000 caracteres." }, 400);
 
   const atual = await env.DB.prepare(`
-    SELECT id, registration_number, category_name, pair_id, payment_status, is_courtesy
+    SELECT id, registration_number, category_name, pair_id, payment_status, is_courtesy, amount_cents
     FROM registrations
     WHERE event_id = ? AND (registration_number = ? OR id = ?)
     LIMIT 1
@@ -2717,9 +2717,14 @@ async function editarInscricaoD1(request, env) {
   }
 
   const cortesiaAtual = membros.some(x => Number(x.is_courtesy || 0) === 1);
-  const pagamentoJaRealizado = membros.some(x => String(x.payment_status || "").toUpperCase() === "PAGO");
-  if (pagamentoJaRealizado && cortesiaSolicitada !== cortesiaAtual) {
-    return resposta({ sucesso: false, mensagem: "Não é possível alterar a condição de cortesia de uma inscrição já paga." }, 409);
+  const removendoCortesia = cortesiaAtual && !cortesiaSolicitada;
+  // PAGO por cortesia pode voltar a PENDENTE. Pagamento real confirmado continua protegido.
+  const pagamentoRealizado = membros.some(x =>
+    String(x.payment_status || "").toUpperCase() === "PAGO" &&
+    Number(x.is_courtesy || 0) !== 1
+  );
+  if (pagamentoRealizado && cortesiaSolicitada !== cortesiaAtual) {
+    return resposta({ sucesso: false, mensagem: "Não é possível alterar a condição de cortesia de uma inscrição com pagamento real confirmado." }, 409);
   }
 
   const categoriaExiste = await env.DB.prepare("SELECT id FROM categories WHERE event_id = ? AND lower(name) = lower(?) LIMIT 1").bind(evento, categoria).first();
@@ -2736,8 +2741,22 @@ async function editarInscricaoD1(request, env) {
       UPDATE registrations
       SET name = ?, cpf = ?, cpf_normalized = ?, email = ?, phone = ?,
           category_name = ?, amount_cents = ?, is_courtesy = ?, notes = ?,
-          payment_status = CASE WHEN ? = 1 THEN 'PAGO' ELSE payment_status END,
-          registration_status = CASE WHEN ? = 1 THEN 'CONFIRMADO' ELSE registration_status END,
+          payment_status = CASE
+            WHEN ? = 1 THEN 'PAGO'
+            WHEN ? = 1 THEN 'PENDENTE'
+            ELSE payment_status
+          END,
+          registration_status = CASE
+            WHEN ? = 1 THEN 'CONFIRMADO'
+            WHEN ? = 1 THEN 'PENDENTE'
+            ELSE registration_status
+          END,
+          checkout_url = CASE WHEN ? = 1 THEN NULL ELSE checkout_url END,
+          order_nsu = CASE WHEN ? = 1 THEN NULL ELSE order_nsu END,
+          payment_method = CASE WHEN ? = 1 THEN NULL ELSE payment_method END,
+          transaction_nsu = CASE WHEN ? = 1 THEN NULL ELSE transaction_nsu END,
+          payment_proof_key = CASE WHEN ? = 1 THEN NULL ELSE payment_proof_key END,
+          payment_date = CASE WHEN ? = 1 THEN NULL ELSE payment_date END,
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND event_id = ?
     `).bind(
@@ -2746,7 +2765,15 @@ async function editarInscricaoD1(request, env) {
       cortesiaSolicitada ? 1 : 0,
       observacao,
       cortesiaSolicitada ? 1 : 0,
+      removendoCortesia ? 1 : 0,
       cortesiaSolicitada ? 1 : 0,
+      removendoCortesia ? 1 : 0,
+      removendoCortesia ? 1 : 0,
+      removendoCortesia ? 1 : 0,
+      removendoCortesia ? 1 : 0,
+      removendoCortesia ? 1 : 0,
+      removendoCortesia ? 1 : 0,
+      removendoCortesia ? 1 : 0,
       atual.id, evento
     );
 
@@ -2761,20 +2788,32 @@ async function editarInscricaoD1(request, env) {
               ELSE 0
             END,
             is_courtesy = ?,
-            payment_status = CASE WHEN ? = 1 THEN 'PAGO' ELSE payment_status END,
-            registration_status = CASE WHEN ? = 1 THEN
-              CASE
-                WHEN TRIM(COALESCE(email,'')) <> ''
-                 AND TRIM(COALESCE(phone,'')) <> ''
-                 AND TRIM(COALESCE(birth_date,'')) <> ''
-                 AND TRIM(COALESCE(sex,'')) <> ''
-                 AND TRIM(COALESCE(state,'')) <> ''
-                 AND TRIM(COALESCE(city,'')) <> ''
-                THEN 'CONFIRMADO'
-                ELSE 'PENDENTE'
-              END
+            payment_status = CASE
+              WHEN ? = 1 THEN 'PAGO'
+              WHEN ? = 1 THEN 'PENDENTE'
+              ELSE payment_status
+            END,
+            registration_status = CASE
+              WHEN ? = 1 THEN
+                CASE
+                  WHEN TRIM(COALESCE(email,'')) <> ''
+                   AND TRIM(COALESCE(phone,'')) <> ''
+                   AND TRIM(COALESCE(birth_date,'')) <> ''
+                   AND TRIM(COALESCE(sex,'')) <> ''
+                   AND TRIM(COALESCE(state,'')) <> ''
+                   AND TRIM(COALESCE(city,'')) <> ''
+                  THEN 'CONFIRMADO'
+                  ELSE 'PENDENTE'
+                END
+              WHEN ? = 1 THEN 'PENDENTE'
               ELSE registration_status
             END,
+            checkout_url = CASE WHEN ? = 1 THEN NULL ELSE checkout_url END,
+            order_nsu = CASE WHEN ? = 1 THEN NULL ELSE order_nsu END,
+            payment_method = CASE WHEN ? = 1 THEN NULL ELSE payment_method END,
+            transaction_nsu = CASE WHEN ? = 1 THEN NULL ELSE transaction_nsu END,
+            payment_proof_key = CASE WHEN ? = 1 THEN NULL ELSE payment_proof_key END,
+            payment_date = CASE WHEN ? = 1 THEN NULL ELSE payment_date END,
             updated_at = CURRENT_TIMESTAMP
         WHERE event_id = ? AND pair_id = ?
       `).bind(
@@ -2782,7 +2821,15 @@ async function editarInscricaoD1(request, env) {
         Math.round(valor * 100),
         cortesiaSolicitada ? 1 : 0,
         cortesiaSolicitada ? 1 : 0,
+        removendoCortesia ? 1 : 0,
         cortesiaSolicitada ? 1 : 0,
+        removendoCortesia ? 1 : 0,
+        removendoCortesia ? 1 : 0,
+        removendoCortesia ? 1 : 0,
+        removendoCortesia ? 1 : 0,
+        removendoCortesia ? 1 : 0,
+        removendoCortesia ? 1 : 0,
+        removendoCortesia ? 1 : 0,
         evento,
         atual.pair_id
       );
