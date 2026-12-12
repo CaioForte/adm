@@ -5588,7 +5588,22 @@ const fileUpload =
   document.getElementById("fileUpload");
 
 
+function resetarPaineisDetalhes_() {
+  const editPanel = document.getElementById("editPanel");
+  const discountPanel = document.getElementById("discountPanel");
+  const editAction = document.getElementById("editAction");
+  const discountAction = document.getElementById("discountAction");
+
+  if (editPanel) editPanel.hidden = true;
+  if (discountPanel) discountPanel.hidden = true;
+  if (editAction) editAction.disabled = false;
+  if (discountAction) discountAction.disabled = false;
+}
+
 function abrirModalDetalhes() {
+  // Cada abertura começa no modo de consulta. Edição e desconto
+  // só aparecem quando o administrador aciona seus respectivos botões.
+  resetarPaineisDetalhes_();
 
   detailModal.hidden = false;
 
@@ -5599,6 +5614,7 @@ function abrirModalDetalhes() {
 
 
 function fecharModalDetalhes() {
+  resetarPaineisDetalhes_();
 
   detailModal.hidden = true;
 
