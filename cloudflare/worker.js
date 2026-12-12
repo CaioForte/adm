@@ -2773,7 +2773,10 @@ async function editarInscricaoD1(request, env) {
         const porPercurso = await env.DB.prepare(
           "SELECT general_amount_cents,local_amount_cents,double_amount_cents FROM batch_route_prices WHERE batch_id=? AND route_id=? AND event_id=? LIMIT 1"
         ).bind(lotePreco.id, categoriaPreco.route_id, evento).first();
-        if (porPercurso) tabelaPreco = porPercurso;
+        if (!porPercurso) {
+          return resposta({sucesso:false,mensagem:"O lote original não possui preço configurado para o percurso desta categoria."},409);
+        }
+        tabelaPreco = porPercurso;
       }
       const tipoDupla = Boolean(atual.pair_id) || String(categoriaPreco?.participation_type || "").toUpperCase()==="DUPLA";
       valorRestauradoCentavos = tipoDupla
