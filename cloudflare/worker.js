@@ -2699,8 +2699,25 @@ async function editarInscricaoD1(request, env) {
     LIMIT 1
   `).bind(evento, identificador, identificador).first();
   if (!atual) return resposta({ sucesso: false, mensagem: "Inscrição não encontrada neste evento." }, 404);
-  const cortesiaAtual = Number(atual.is_courtesy || 0) === 1;
-  const pagamentoJaRealizado = String(atual.payment_status || "").toUpperCase() === "PAGO";
+
+  // Em inscrições de dupla, a cortesia e o pagamento pertencem ao grupo,
+  // não a apenas um dos atletas.
+  const membrosDupla = atual.pair_id
+    ? await env.DB.prepare(`
+        SELECT id, registration_number, payment_status, is_courtesy,
+               email, phone, birth_date, sex, state, city
+        FROM registrations
+        WHERE event_id = ? AND pair_id = ?
+        ORDER BY registration_number
+      `).bind(evento, atual.pair_id).all()
+    : { results: [atual] };
+  const membros = membrosDupla.results || [];
+  if (atual.pair_id && membros.length !== 2) {
+    return resposta({ sucesso: false, mensagem: "Não foi possível localizar os dois atletas desta dupla. A cortesia não foi alterada." }, 409);
+  }
+
+  const cortesiaAtual = membros.some(x => Number(x.is_courtesy || 0) === 1);
+  const pagamentoJaRealizado = membros.some(x => String(x.payment_status || "").toUpperCase() === "PAGO");
   if (pagamentoJaRealizado && cortesiaSolicitada !== cortesiaAtual) {
     return resposta({ sucesso: false, mensagem: "Não é possível alterar a condição de cortesia de uma inscrição já paga." }, 409);
   }
@@ -2715,12 +2732,49 @@ async function editarInscricaoD1(request, env) {
   if (cpfDuplicado) return resposta({ sucesso: false, mensagem: "Este CPF já está vinculado a outra inscrição neste evento." }, 409);
 
   try {
-    await env.DB.prepare(`
+    const atualizarAtleta = env.DB.prepare(`
       UPDATE registrations
       SET name = ?, cpf = ?, cpf_normalized = ?, email = ?, phone = ?,
-          category_name = ?, amount_cents = ?, is_courtesy = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+          category_name = ?, amount_cents = ?, is_courtesy = ?, notes = ?,
+          payment_status = CASE WHEN ? = 1 THEN 'PAGO' ELSE payment_status END,
+          registration_status = CASE WHEN ? = 1 THEN 'CONFIRMADO' ELSE registration_status END,
+          updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND event_id = ?
-    `).bind(nome, cpf, cpf, email, telefone, categoria, (cortesiaSolicitada ? 0 : Math.round(valor * 100)), (cortesiaSolicitada ? 1 : 0), observacao, atual.id, evento).run();
+    `).bind(
+      nome, cpf, cpf, email, telefone, categoria,
+      cortesiaSolicitada ? 0 : Math.round(valor * 100),
+      cortesiaSolicitada ? 1 : 0,
+      observacao,
+      cortesiaSolicitada ? 1 : 0,
+      cortesiaSolicitada ? 1 : 0,
+      atual.id, evento
+    );
+
+    if (atual.pair_id && cortesiaSolicitada) {
+      // Aplica cortesia aos dois atletas. O status só é confirmado para quem
+      // já concluiu os dados cadastrais; o Atleta 2 confirma ao completar o cadastro.
+      const atualizarDupla = env.DB.prepare(`
+        UPDATE registrations
+        SET amount_cents = 0,
+            is_courtesy = 1,
+            payment_status = 'PAGO',
+            registration_status = CASE
+              WHEN TRIM(COALESCE(email,'')) <> ''
+               AND TRIM(COALESCE(phone,'')) <> ''
+               AND TRIM(COALESCE(birth_date,'')) <> ''
+               AND TRIM(COALESCE(sex,'')) <> ''
+               AND TRIM(COALESCE(state,'')) <> ''
+               AND TRIM(COALESCE(city,'')) <> ''
+              THEN 'CONFIRMADO'
+              ELSE 'PENDENTE'
+            END,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE event_id = ? AND pair_id = ?
+      `).bind(evento, atual.pair_id);
+      await env.DB.batch([atualizarAtleta, atualizarDupla]);
+    } else {
+      await atualizarAtleta.run();
+    }
 
     const detalheRequest = new Request(request.url, {
       method: "POST",
