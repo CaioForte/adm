@@ -2904,12 +2904,25 @@ async function obterDetalheInscricao(request, env) {
   if (!item) return resposta({ sucesso: false, mensagem: "Inscrição não encontrada." }, 404);
   const docsResult = await env.DB.prepare(`SELECT file_name, object_key, content_type FROM registration_documents WHERE registration_id=? ORDER BY created_at`).bind(item.id).all();
   const arquivos = (docsResult.results || []).filter(d => String(d.object_key || "").startsWith("drive:")).map(d => ({ nome:d.file_name, fileId:String(d.object_key).slice(6), mimeType:d.content_type || "application/octet-stream", viaWorker:true }));
+  const descontoGrupo = item.pair_id
+    ? await env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM registrations WHERE event_id=? AND pair_id=?").bind(evento,item.pair_id).first()
+    : {total:item.amount_cents || 0};
+  const historicoDescontos = await env.DB.prepare(
+    "SELECT id,discount_type,input_value,reason,amount_before_cents,discount_cents,amount_after_cents,admin_name,created_at FROM registration_discount_history WHERE event_id=? AND ((pair_id IS NOT NULL AND pair_id=?) OR (pair_id IS NULL AND registration_id=?)) ORDER BY created_at DESC,id DESC"
+  ).bind(evento,item.pair_id || "",item.id).all();
+  const descontos = (historicoDescontos.results || []).map(d => ({
+    id:d.id,tipo:d.discount_type,valorInformado:Number(d.input_value || 0),motivo:d.reason || "",
+    valorOriginal:Number(d.amount_before_cents || 0)/100,valorDesconto:Number(d.discount_cents || 0)/100,
+    valorFinal:Number(d.amount_after_cents || 0)/100,administrador:d.admin_name || "Administrador",data:d.created_at || ""
+  }));
   return resposta({ sucesso: true, dados: {
     id: item.id, numeroInscricao: item.registration_number, nome: item.name,
     cpf: item.cpf || "", email: item.email || "", telefone: item.phone || "",
     categoria: item.category_name || "", pagamento: item.payment_status,
     statusInscricao: item.registration_status, valor: Number(item.amount_cents || 0) / 100,
      cortesia: Number(item.is_courtesy || 0) === 1,
+    valorGrupo: Number(descontoGrupo?.total || 0) / 100,
+    historicoDescontos: descontos,
     dataInscricao: item.created_at || "", observacao: item.notes || "",
     orderNsu: item.order_nsu || "", formaPagamento: item.payment_method || "",
     transactionNsu: item.transaction_nsu || "", receiptUrl: item.payment_proof_key || "", comprovanteUrl: item.payment_proof_key || "",
