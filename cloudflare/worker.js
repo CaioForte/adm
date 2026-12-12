@@ -2275,6 +2275,139 @@ async function escolherPagamentoDuplaPublico(request, env) {
 }
 
 
+async function concederDescontoInscricao(request, env) {
+  const body = await request.json().catch(() => ({}));
+  const admin = await validarSessao(body.token, env);
+  if (!admin) return resposta({ sucesso: false, mensagem: "Sessão inválida ou expirada." }, 401);
+
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const identificador = String(body.id || "").trim();
+  const tipo = String(body.tipo || "").trim().toUpperCase();
+  const valorInformado = Number(String(body.valor ?? "").trim().replace(",", "."));
+  const motivo = String(body.motivo || "").trim();
+
+  if (!evento || !identificador) return resposta({sucesso:false,mensagem:"Evento ou inscrição inválidos."},400);
+  if (!["VALOR","PERCENTUAL"].includes(tipo)) return resposta({sucesso:false,mensagem:"Selecione desconto por valor ou percentual."},400);
+  if (!Number.isFinite(valorInformado) || valorInformado <= 0) return resposta({sucesso:false,mensagem:"Informe um desconto maior que zero."},400);
+  if (tipo === "PERCENTUAL" && valorInformado >= 100) return resposta({sucesso:false,mensagem:"O percentual deve ser menor que 100%. Para zerar a inscrição, utilize a opção de cortesia."},400);
+  if (motivo.length < 3 || motivo.length > 1000) return resposta({sucesso:false,mensagem:"Informe o motivo do desconto (de 3 a 1.000 caracteres)."},400);
+  if (!(await acessoEventoPermitido(admin, evento, env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento."},403);
+
+  const item = await env.DB.prepare(
+    "SELECT id,registration_number,event_id,name,email,phone,amount_cents,payment_status,registration_status,checkout_url,order_nsu,pair_id,is_courtesy FROM registrations WHERE event_id=? AND (id=? OR registration_number=?) LIMIT 1"
+  ).bind(evento, identificador, identificador).first();
+  if (!item) return resposta({sucesso:false,mensagem:"Inscrição não encontrada."},404);
+
+  let membros = [item];
+  if (item.pair_id) {
+    const grupo = await env.DB.prepare(
+      "SELECT id,registration_number,event_id,name,email,phone,amount_cents,payment_status,registration_status,checkout_url,order_nsu,pair_id,is_courtesy FROM registrations WHERE event_id=? AND pair_id=? ORDER BY registration_number"
+    ).bind(evento, item.pair_id).all();
+    membros = grupo.results || [];
+    if (membros.length !== 2) return resposta({sucesso:false,mensagem:"Não foi possível localizar os dois atletas da dupla."},409);
+  }
+
+  if (membros.some(x => String(x.payment_status || "").toUpperCase() === "PAGO")) {
+    return resposta({sucesso:false,mensagem:"Não é possível conceder desconto depois que o pagamento já foi confirmado."},409);
+  }
+  if (membros.some(x => Number(x.is_courtesy || 0) === 1)) {
+    return resposta({sucesso:false,mensagem:"Inscrições de cortesia não recebem desconto."},409);
+  }
+  if (membros.some(x => String(x.registration_status || "").toUpperCase() === "CANCELADO")) {
+    return resposta({sucesso:false,mensagem:"Não é possível conceder desconto em uma inscrição cancelada."},409);
+  }
+
+  const valorAntes = membros.reduce((s,x) => s + Math.max(0,Number(x.amount_cents || 0)),0);
+  if (!Number.isSafeInteger(valorAntes) || valorAntes <= 0) return resposta({sucesso:false,mensagem:"Esta inscrição não possui valor pendente para aplicar desconto."},409);
+  const descontoCentavos = tipo === "PERCENTUAL"
+    ? Math.round(valorAntes * valorInformado / 100)
+    : Math.round(valorInformado * 100);
+  if (!Number.isSafeInteger(descontoCentavos) || descontoCentavos <= 0 || descontoCentavos >= valorAntes) {
+    return resposta({sucesso:false,mensagem:"O desconto precisa ser maior que zero e menor que o valor total da inscrição."},400);
+  }
+
+  const valoresNovos = membros.map(x => Math.max(0,Number(x.amount_cents || 0)));
+  const reducoes = valoresNovos.map(v => v > 0 ? Math.floor(descontoCentavos * v / valorAntes) : 0);
+  let restante = descontoCentavos - reducoes.reduce((s,v)=>s+v,0);
+  for (let i=0; i<valoresNovos.length && restante>0; i++) {
+    const adicionar = Math.min(valoresNovos[i] - reducoes[i], restante);
+    reducoes[i] += adicionar;
+    restante -= adicionar;
+  }
+  if (restante !== 0) return resposta({sucesso:false,mensagem:"Não foi possível distribuir o desconto entre os atletas."},409);
+  const valoresFinais = valoresNovos.map((v,i)=>v-reducoes[i]);
+  if (valoresFinais.reduce((s,v)=>s+v,0) <= 0) return resposta({sucesso:false,mensagem:"O desconto precisa manter um valor positivo para pagamento."},400);
+
+  const eventoInfo = await env.DB.prepare("SELECT registration_end_date FROM events WHERE id=? LIMIT 1").bind(evento).first();
+  const validUntil = validadeCheckoutEvento(eventoInfo?.registration_end_date);
+  const nonce = "DSC" + Date.now().toString(36).toUpperCase() + crypto.randomUUID().replace(/-/g,"").slice(0,6).toUpperCase();
+  const novosCheckouts = [];
+
+  try {
+    for (let i=0; i<membros.length; i++) {
+      if (valoresFinais[i] <= 0) {
+        novosCheckouts.push({checkout:null,orderNsu:""});
+        continue;
+      }
+      const atleta = membros[i];
+      const sufixoAtleta = item.pair_id ? (String(atleta.registration_number || "").endsWith("-2") ? "-A2" : "-A1") : "";
+      const checkout = await criarCheckoutInfinitePayWorker(env, {
+        numero: String(atleta.registration_number).split("-")[0],
+        ref: atleta.id,
+        orderSuffix: nonce + sufixoAtleta,
+        evento,
+        nome: atleta.name,
+        email: atleta.email,
+        telefone: atleta.phone,
+        valor: valoresFinais[i] / 100,
+        validUntil
+      });
+      novosCheckouts.push({checkout,orderNsu:checkout.order_nsu});
+    }
+  } catch (erro) {
+    console.error("ERRO AO GERAR CHECKOUT COM DESCONTO:", erro?.message || String(erro));
+    return resposta({sucesso:false,mensagem:erro?.message || "Não foi possível gerar o novo checkout com desconto."},502);
+  }
+
+  const consultaGrupo = item.pair_id ? "pair_id=?" : "id=?";
+  const statusAtualizados = await env.DB.prepare(
+    "SELECT id,payment_status FROM registrations WHERE event_id=? AND " + consultaGrupo
+  ).bind(evento, item.pair_id || item.id).all();
+  if ((statusAtualizados.results || []).some(x=>String(x.payment_status || "").toUpperCase()==="PAGO")) {
+    return resposta({sucesso:false,mensagem:"O pagamento foi confirmado durante a operação. O desconto não foi aplicado."},409);
+  }
+
+  const comandos = [];
+  for (let i=0; i<membros.length; i++) {
+    comandos.push(env.DB.prepare(
+      "UPDATE registrations SET amount_cents=?,order_nsu=?,checkout_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND payment_status<>'PAGO'"
+    ).bind(valoresFinais[i],novosCheckouts[i].orderNsu || null,novosCheckouts[i].checkout?.url || null,membros[i].id,evento));
+  }
+
+  comandos.push(env.DB.prepare(
+    "INSERT INTO registration_discount_history (id,event_id,registration_id,pair_id,admin_id,admin_name,discount_type,input_value,reason,amount_before_cents,discount_cents,amount_after_cents,previous_order_nsu,new_order_nsus) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+  ).bind(
+    crypto.randomUUID(),evento,item.id,item.pair_id || null,admin.id,admin.name,
+    tipo,valorInformado,motivo,valorAntes,descontoCentavos,valorAntes-descontoCentavos,
+    membros.map(x=>x.order_nsu || "").filter(Boolean).join(" | "),
+    JSON.stringify(novosCheckouts.map(x=>x.orderNsu).filter(Boolean))
+  ));
+
+  try {
+    await env.DB.batch(comandos);
+    const detalheRequest = new Request(request.url, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:body.token,evento,id:item.registration_number})
+    });
+    return await obterDetalheInscricao(detalheRequest,env);
+  } catch (erro) {
+    console.error("ERRO AO REGISTRAR DESCONTO:",erro?.message || String(erro));
+    return resposta({sucesso:false,mensagem:"Não foi possível registrar o desconto. Atualize a inscrição antes de tentar novamente."},500);
+  }
+}
+
+
 async function gerarCheckoutInscricao(request, env) {
   const body = await request.json();
   const admin = await validarSessao(body.token, env);
@@ -4456,6 +4589,11 @@ export default {
         const acessoNegado = await validarAcessoEventoRequisicao(request, env);
         if (acessoNegado) return acessoNegado;
         return await gerarCheckoutInscricao(request, env);
+      }
+      if (url.pathname === "/admin/registration-discount" && request.method === "POST") {
+        const acessoNegado = await validarAcessoEventoRequisicao(request, env);
+        if (acessoNegado) return acessoNegado;
+        return await concederDescontoInscricao(request, env);
       }
       if (url.pathname === "/webhooks/infinitepay" && request.method === "POST") {
         return await processarWebhookInfinitePayWorker(request, env);
