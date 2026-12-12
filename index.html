@@ -1405,6 +1405,40 @@
         <div class="detail-field wide"><small>COMPROVANTE DO PAGAMENTO</small><b id="dComprovante">—</b></div>
         <div class="detail-field wide"><small>OBSERVAÇÃO</small><b id="dObservacao">—</b></div>
       </div>
+      <div id="discountPanel" class="edit-panel" hidden>
+        <div class="edit-head">
+          <span>FINANCEIRO</span>
+          <h3>Conceder desconto</h3>
+        </div>
+        <div class="edit-grid">
+          <label>TIPO DE DESCONTO
+            <select id="discountType">
+              <option value="VALOR">Valor fixo (R$)</option>
+              <option value="PERCENTUAL">Percentual (%)</option>
+            </select>
+          </label>
+          <label>DESCONTO
+            <input id="discountValue" type="number" min="0.01" step="0.01" placeholder="Ex.: 20,00">
+          </label>
+          <div class="detail-field wide" id="discountPreview" aria-live="polite">
+            <small>SIMULAÇÃO</small>
+            <b>Informe o desconto para visualizar o novo valor.</b>
+          </div>
+          <label class="wide">MOTIVO DO DESCONTO (OBRIGATÓRIO)
+            <textarea id="discountReason" rows="3" maxlength="1000" placeholder="Explique por que este desconto está sendo concedido."></textarea>
+          </label>
+        </div>
+        <div class="edit-actions">
+          <button type="button" class="modal-secondary" id="cancelDiscountAction">CANCELAR</button>
+          <button type="button" class="modal-primary" id="applyDiscountAction">APLICAR DESCONTO E GERAR CHECKOUT</button>
+        </div>
+      </div>
+      <div id="discountHistorySection" class="documents" hidden>
+        <div class="documents-head">
+          <div><span>FINANCEIRO</span><h3>Histórico de descontos</h3></div>
+        </div>
+        <div id="dDiscountHistory" class="file-list"></div>
+      </div>
       <div class="documents">
         <div class="documents-head">
           <div><span>DOCUMENTOS</span><h3>Comprovantes</h3></div>
@@ -1455,6 +1489,7 @@
       </div>
 
       <div class="modal-actions">
+        <button type="button" class="modal-secondary" id="discountAction">CONCEDER DESCONTO</button>
         <button type="button" class="modal-secondary" id="editAction">EDITAR</button>
         <button type="button" class="modal-primary" id="validateAction">VALIDAR INSCRIÇÃO</button>
         <button type="button" class="modal-secondary" id="paymentAction" onclick="window.abrirAlteracaoPagamento && window.abrirAlteracaoPagamento(); return false;">ALTERAR PAGAMENTO</button>
