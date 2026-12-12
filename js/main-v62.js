@@ -1349,6 +1349,7 @@ function render() {
       .getElementById("categoryFilter")
       ?.value ||
     "todas";
+  const cortesiaFiltro = document.getElementById("courtesyFilter")?.value || "todas";
 
   const rows =
     inscricoes.filter(x => {
@@ -1377,6 +1378,8 @@ function render() {
       ) {
         return false;
       }
+      if (cortesiaFiltro === "cortesias" && !x.cortesia) return false;
+      if (cortesiaFiltro === "normais" && x.cortesia) return false;
 
       const p =
         String(
@@ -1450,6 +1453,7 @@ function render() {
 
         <td>
           <b>${esc(x.nome)}</b>
+          ${x.cortesia ? '<span class="pill" style="margin-left:6px;background:#263b00;color:#c7ff68;">CORTESIA</span>' : ''}
         </td>
 
         <td>${esc(x.cpf)}</td>
@@ -7075,6 +7079,14 @@ function abrirEdicao() {
   document.getElementById("editValor").value =
     Number.isFinite(valorInscricao) ? valorInscricao.toFixed(2) : "0.00";
 
+  const editCortesia = document.getElementById("editCortesia");
+  const editCortesiaAviso = document.getElementById("editCortesiaAviso");
+  const inscricaoPaga = String(inscricaoAtual.pagamento || "").toUpperCase() === "PAGO";
+  editCortesia.checked = Boolean(inscricaoAtual.cortesia);
+  editCortesia.disabled = inscricaoPaga;
+  editCortesiaAviso.textContent = inscricaoPaga
+    ? "Inscrição paga: a condição de cortesia não pode ser alterada."
+    : "Ao marcar, o valor da inscrição será zerado.";
   document.getElementById("editObservacao").value =
     inscricaoAtual.observacao || "";
 
@@ -7087,6 +7099,15 @@ function abrirEdicao() {
   });
 }
 
+
+document.getElementById("editCortesia")?.addEventListener("change", () => {
+  const campoValor = document.getElementById("editValor");
+  if (document.getElementById("editCortesia").checked) campoValor.value = "0.00";
+  else {
+    const config = categoriasConfig.find(c => c.nome === document.getElementById("editCategoria").value);
+    campoValor.value = Number(config?.valor ?? inscricaoAtual?.valor ?? 0).toFixed(2);
+  }
+});
 
 document
   .getElementById("editAction")
@@ -7138,6 +7159,7 @@ document
           telefone: document.getElementById("editTelefone").value.trim(),
           categoria: document.getElementById("editCategoria").value,
           valor: document.getElementById("editValor").value,
+          cortesia: document.getElementById("editCortesia").checked,
           observacao: document.getElementById("editObservacao").value.trim()
         }
       );
@@ -8619,6 +8641,11 @@ document
 
 document
   .getElementById("categoryFilter")
+  .onchange =
+    render;
+
+document
+  .getElementById("courtesyFilter")
   .onchange =
     render;
 
