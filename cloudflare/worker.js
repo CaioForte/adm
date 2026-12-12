@@ -2753,7 +2753,7 @@ async function editarInscricaoD1(request, env) {
         lotePreco = await env.DB.prepare("SELECT id,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents FROM batches WHERE id=? AND event_id=? LIMIT 1").bind(atual.batch_id, evento).first();
       }
       const dataReferencia = String(atual.created_at || "").slice(0, 10);
-      if (!lotePreco && /^\\d{4}-\\d{2}-\\d{2}$/.test(dataReferencia)) {
+      if (!lotePreco && /^\d{4}-\d{2}-\d{2}$/.test(dataReferencia)) {
         lotePreco = await env.DB.prepare("SELECT id,general_amount_cents,local_amount_cents,double_amount_cents,amount_cents FROM batches WHERE event_id=? AND date(start_date)<=date(?) AND date(end_date)>=date(?) ORDER BY date(start_date) DESC,created_at DESC LIMIT 1").bind(evento, dataReferencia, dataReferencia).first();
       }
       if (!lotePreco) return resposta({sucesso:false,mensagem:"Não foi possível calcular o valor: lote da inscrição não localizado. Verifique o lote antes de alterar a categoria."},409);
