@@ -1315,6 +1315,7 @@ async function obterInscricoes(request, env) {
         registration_status,
 
         amount_cents,
+        is_courtesy,
 
         created_at,
 
@@ -1408,6 +1409,7 @@ async function obterInscricoes(request, env) {
 
 
       valor: Number(item.amount_cents || 0) / 100,
+      cortesia: Number(item.is_courtesy || 0) === 1,
 
 
 
@@ -1928,9 +1930,9 @@ async function cadastrarInscricaoD1(request, env) {
         INSERT INTO registrations (
           id,registration_number,plate_number,event_id,category_id,
           name,cpf,cpf_normalized,email,phone,birth_date,state,city,pcd,team,
-          category_name,payment_status,registration_status,amount_cents,
+          category_name,payment_status,registration_status,amount_cents,is_courtesy,
           notes,created_by,pair_id,sex
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       `).bind(
         id,
         numeroInscricao,
@@ -1951,6 +1953,7 @@ async function cadastrarInscricaoD1(request, env) {
         pagamento,
         cadastroCompleto ? status : "PENDENTE",
         valorAtleta,
+        cortesia ? 1 : 0,
         observacao,
         admin?.email || "SITE_PUBLICO",
         pairId,
@@ -2673,6 +2676,7 @@ async function editarInscricaoD1(request, env) {
   const telefone = String(body.telefone || "").trim();
   const categoria = String(body.categoria || "").trim();
   const observacao = String(body.observacao || "").trim();
+  const cortesiaSolicitada = body.cortesia === true || String(body.cortesia || "").toLowerCase() === "true";
   const valorTexto = String(body.valor ?? "").trim().replace(",", ".");
   const valor = Number(valorTexto);
 
@@ -2689,12 +2693,17 @@ async function editarInscricaoD1(request, env) {
   if (observacao.length > 2000) return resposta({ sucesso: false, mensagem: "A observação deve ter até 2.000 caracteres." }, 400);
 
   const atual = await env.DB.prepare(`
-    SELECT id, registration_number, category_name, pair_id
+    SELECT id, registration_number, category_name, pair_id, payment_status, is_courtesy
     FROM registrations
     WHERE event_id = ? AND (registration_number = ? OR id = ?)
     LIMIT 1
   `).bind(evento, identificador, identificador).first();
   if (!atual) return resposta({ sucesso: false, mensagem: "Inscrição não encontrada neste evento." }, 404);
+  const cortesiaAtual = Number(atual.is_courtesy || 0) === 1;
+  const pagamentoJaRealizado = String(atual.payment_status || "").toUpperCase() === "PAGO";
+  if (pagamentoJaRealizado && cortesiaSolicitada !== cortesiaAtual) {
+    return resposta({ sucesso: false, mensagem: "Não é possível alterar a condição de cortesia de uma inscrição já paga." }, 409);
+  }
 
   const categoriaExiste = await env.DB.prepare("SELECT id FROM categories WHERE event_id = ? AND lower(name) = lower(?) LIMIT 1").bind(evento, categoria).first();
   if (!categoriaExiste) return resposta({ sucesso: false, mensagem: "A categoria selecionada não pertence a este evento." }, 400);
@@ -2709,9 +2718,9 @@ async function editarInscricaoD1(request, env) {
     await env.DB.prepare(`
       UPDATE registrations
       SET name = ?, cpf = ?, cpf_normalized = ?, email = ?, phone = ?,
-          category_name = ?, amount_cents = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+          category_name = ?, amount_cents = ?, is_courtesy = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND event_id = ?
-    `).bind(nome, cpf, cpf, email, telefone, categoria, Math.round(valor * 100), observacao, atual.id, evento).run();
+    `).bind(nome, cpf, cpf, email, telefone, categoria, (cortesiaSolicitada ? 0 : Math.round(valor * 100)), (cortesiaSolicitada ? 1 : 0), observacao, atual.id, evento).run();
 
     const detalheRequest = new Request(request.url, {
       method: "POST",
@@ -2736,7 +2745,7 @@ async function obterDetalheInscricao(request, env) {
   }
   const item = await env.DB.prepare(`
     SELECT id, registration_number, name, cpf, email, phone, category_name,
-      payment_status, registration_status, amount_cents, created_at, notes,
+      payment_status, registration_status, amount_cents, is_courtesy, created_at, notes,
       order_nsu, payment_method, transaction_nsu, payment_proof_key, payment_date, checkout_url,
       birth_date, state, city, pcd, team, event_id, sex, pair_id
     FROM registrations
@@ -2751,6 +2760,7 @@ async function obterDetalheInscricao(request, env) {
     cpf: item.cpf || "", email: item.email || "", telefone: item.phone || "",
     categoria: item.category_name || "", pagamento: item.payment_status,
     statusInscricao: item.registration_status, valor: Number(item.amount_cents || 0) / 100,
+     cortesia: Number(item.is_courtesy || 0) === 1,
     dataInscricao: item.created_at || "", observacao: item.notes || "",
     orderNsu: item.order_nsu || "", formaPagamento: item.payment_method || "",
     transactionNsu: item.transaction_nsu || "", receiptUrl: item.payment_proof_key || "", comprovanteUrl: item.payment_proof_key || "",
