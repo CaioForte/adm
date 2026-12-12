@@ -1161,6 +1161,11 @@
       <option value="confirmado">Inscrição confirmada</option>
       <option value="cancelado">Canceladas</option>
     </select>
+    <select id="courtesyFilter">
+      <option value="todas">Todas as inscrições</option>
+      <option value="cortesias">Somente cortesias</option>
+      <option value="normais">Sem cortesia</option>
+    </select>
     <select id="categoryFilter">
       <option value="todas">Todas as categorias</option>
       <option value="Elite Masculino">Elite Masculino</option>
@@ -1435,6 +1440,10 @@
           <label>VALOR
             <input id="editValor" type="number" min="0" step="0.01" readonly>
           </label>
+          <label class="wide" style="display:flex;align-items:center;gap:9px;">
+            <input id="editCortesia" type="checkbox" style="width:18px;height:18px;"> CORTESIA
+          </label>
+          <small id="editCortesiaAviso" class="wide" style="color:#aaa;"></small>
           <label class="wide">OBSERVAÇÃO
             <textarea id="editObservacao" rows="3"></textarea>
           </label>
