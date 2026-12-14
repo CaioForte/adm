@@ -1,0 +1,13 @@
+{
+  "name": "itaitinga-mtb-race",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Verificações automatizadas do Itaitinga MTB Race",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:syntax": "node --check cloudflare/worker.js && node --check js/main-v62.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
