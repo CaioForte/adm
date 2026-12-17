@@ -222,11 +222,107 @@ async function obterEventosPermitidos(admin, env) {
   return r.results || [];
 }
 
+
+async function verificarBloqueioLogin(request, env) {
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (!ip) return { response: resposta({ sucesso: false, mensagem: "Não foi possível validar a origem do login. Tente novamente." }, 503) };
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+    const ipHash = bytesParaHex(new Uint8Array(digest));
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS public_api_rate_limits (
+        route_key TEXT NOT NULL,
+        ip_hash TEXT NOT NULL,
+        window_started_at INTEGER NOT NULL,
+        request_count INTEGER NOT NULL DEFAULT 0,
+        blocked_until INTEGER,
+        last_seen_at INTEGER NOT NULL,
+        PRIMARY KEY (route_key, ip_hash)
+      )
+    `).run();
+    const agora = Date.now();
+    const registro = await env.DB.prepare(
+      "SELECT blocked_until FROM public_api_rate_limits WHERE route_key = ? AND ip_hash = ? LIMIT 1"
+    ).bind("admin-login", ipHash).first();
+    if (Number(registro?.blocked_until || 0) > agora) {
+      const segundos = Math.max(1, Math.ceil((Number(registro.blocked_until) - agora) / 1000));
+      const response = resposta({ sucesso: false, mensagem: "Muitas tentativas de login. Aguarde antes de tentar novamente.", retryAfter: segundos }, 429);
+      response.headers.set("Retry-After", String(segundos));
+      return { response };
+    }
+    if (registro?.blocked_until && Number(registro.blocked_until) <= agora) {
+      await env.DB.prepare("DELETE FROM public_api_rate_limits WHERE route_key = ? AND ip_hash = ?").bind("admin-login", ipHash).run();
+    }
+    return { ipHash };
+  } catch (erro) {
+    console.error("ERRO AO VERIFICAR BLOQUEIO DE LOGIN:", erro?.message || String(erro));
+    return { response: resposta({ sucesso: false, mensagem: "Não foi possível validar o login agora. Tente novamente em instantes." }, 503) };
+  }
+}
+
+async function registrarFalhaLogin(env, ipHash) {
+  try {
+    const agora = Date.now();
+    const inicioJanela = agora - 15 * 60 * 1000;
+    const bloqueioAte = agora + 15 * 60 * 1000;
+    const registro = await env.DB.prepare(`
+      INSERT INTO public_api_rate_limits
+        (route_key, ip_hash, window_started_at, request_count, blocked_until, last_seen_at)
+      VALUES ("admin-login", ?, ?, 1, NULL, ?)
+      ON CONFLICT(route_key, ip_hash) DO UPDATE SET
+        request_count = CASE
+          WHEN public_api_rate_limits.window_started_at <= ?
+            OR (public_api_rate_limits.blocked_until IS NOT NULL AND public_api_rate_limits.blocked_until <= ?)
+            THEN 1
+          ELSE public_api_rate_limits.request_count + 1
+        END,
+        window_started_at = CASE
+          WHEN public_api_rate_limits.window_started_at <= ?
+            OR (public_api_rate_limits.blocked_until IS NOT NULL AND public_api_rate_limits.blocked_until <= ?)
+            THEN ?
+          ELSE public_api_rate_limits.window_started_at
+        END,
+        blocked_until = CASE
+          WHEN public_api_rate_limits.window_started_at <= ?
+            OR (public_api_rate_limits.blocked_until IS NOT NULL AND public_api_rate_limits.blocked_until <= ?)
+            THEN NULL
+          WHEN public_api_rate_limits.request_count + 1 >= 8
+            THEN ?
+          ELSE public_api_rate_limits.blocked_until
+        END,
+        last_seen_at = ?
+      RETURNING request_count, blocked_until
+    `).bind(
+      ipHash, agora, agora,
+      inicioJanela, agora,
+      inicioJanela, agora, agora,
+      inicioJanela, agora, bloqueioAte,
+      agora
+    ).first();
+    if (Number(registro?.blocked_until || 0) > agora) {
+      const segundos = Math.max(1, Math.ceil((Number(registro.blocked_until) - agora) / 1000));
+      const response = resposta({ sucesso: false, mensagem: "Muitas tentativas de login. Aguarde 15 minutos antes de tentar novamente.", retryAfter: segundos }, 429);
+      response.headers.set("Retry-After", String(segundos));
+      return response;
+    }
+    return null;
+  } catch (erro) {
+    console.error("ERRO AO REGISTRAR FALHA DE LOGIN:", erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "Não foi possível validar o login agora. Tente novamente em instantes." }, 503);
+  }
+}
+
+async function limparFalhasLogin(env, ipHash) {
+  if (!ipHash) return;
+  await env.DB.prepare("DELETE FROM public_api_rate_limits WHERE route_key = ? AND ip_hash = ?").bind("admin-login", ipHash).run();
+}
+
 async function fazerLogin(request, env) {
 
-  const body = await request.json();
+  const controleLogin = await verificarBloqueioLogin(request, env);
+  if (controleLogin.response) return controleLogin.response;
 
-
+  const body = await request.json().catch(() => ({}));
 
   const email = String(body.email || "").trim().toLowerCase();
 
@@ -263,15 +359,8 @@ async function fazerLogin(request, env) {
 
 
   if (!admin || admin.active !== 1 || !admin.password_salt) {
-
-    return resposta({
-
-      sucesso: false,
-
-      mensagem: "E-mail ou senha inválidos."
-
-    }, 401);
-
+    const limite = await registrarFalhaLogin(env, controleLogin.ipHash);
+    return limite || resposta({ sucesso: false, mensagem: "E-mail ou senha inválidos." }, 401);
   }
 
 
@@ -283,16 +372,11 @@ async function fazerLogin(request, env) {
 
 
   if (!compararHashes(hashInformado, admin.password_hash)) {
-
-    return resposta({
-
-      sucesso: false,
-
-      mensagem: "E-mail ou senha inválidos."
-
-    }, 401);
-
+    const limite = await registrarFalhaLogin(env, controleLogin.ipHash);
+    return limite || resposta({ sucesso: false, mensagem: "E-mail ou senha inválidos." }, 401);
   }
+
+  await limparFalhasLogin(env, controleLogin.ipHash);
 
 
 
@@ -3613,8 +3697,12 @@ async function alterarPagamentoInscricaoD1(env, body) {
   }});
 }
 async function obterArquivoDocumentoInscricao(request, env) {
-  const url=new URL(request.url), token=url.searchParams.get("token")||"", fileId=url.searchParams.get("fileId")||"", evento=String(url.searchParams.get("evento")||"").trim().toUpperCase();
-  const admin=await validarSessao(token,env);
+  const url = new URL(request.url);
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || "";
+  const fileId = url.searchParams.get("fileId") || "";
+  const evento = String(url.searchParams.get("evento") || "").trim().toUpperCase();
+  const admin = await validarSessao(token, env);
   if(!admin) return resposta({sucesso:false,mensagem:"Sessão inválida ou expirada."},401);
   if(!fileId||!evento) return resposta({sucesso:false,mensagem:"Documento inválido."},400);
   if(!(await acessoEventoPermitido(admin,evento,env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento."},403);
