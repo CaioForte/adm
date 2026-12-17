@@ -4548,6 +4548,154 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
 }
 
 
+
+async function responderAssistentePublico(request, env) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const evento = String(body.evento || "").trim().toUpperCase();
+    const mensagem = String(body.mensagem || "").trim().slice(0, 1600);
+    if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
+    if (!mensagem) return resposta({ sucesso: false, mensagem: "Digite sua dúvida para continuar." }, 400);
+    if (mensagem.length < 2) return resposta({ sucesso: false, mensagem: "Digite uma dúvida um pouco mais completa." }, 400);
+
+    // Dados pessoais nunca devem ser enviados ao modelo. A consulta de inscrição
+    // continua no fluxo próprio, protegido por Turnstile e limitação de tentativas.
+    const contemDocumento = /(?:\b\d{11}\b|\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}\b)/.test(mensagem);
+    const contemContatoPessoal = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?9?\d{4}[-\s]?\d{4}/i.test(mensagem);
+    const pedeConsultaPessoal = /\b(meu|minha|do meu|da minha)\b.{0,35}\b(inscri[cç][aã]o|pagamento|cadastro|protocolo)\b|\bconsultar\s+(minha\s+)?inscri[cç][aã]o\b|\bstatus\s+(da\s+)?(minha\s+)?inscri[cç][aã]o\b/i.test(mensagem);
+    if (contemDocumento || contemContatoPessoal || pedeConsultaPessoal) {
+      return resposta({
+        sucesso: true,
+        resposta: "Para proteger seus dados, a consulta individual não é feita pelo chat. Volte ao portal de inscrições e acesse “Consultar Inscrição”. Informe seu CPF no formulário próprio e conclua a verificação de segurança. Não envie CPF, documentos ou dados bancários nesta conversa."
+      });
+    }
+
+    if (!env.AI || typeof env.AI.run !== "function") {
+      return resposta({ sucesso: false, mensagem: "O atendimento inteligente está sendo configurado. Por enquanto, consulte as informações oficiais do evento ou fale com a organização." }, 503);
+    }
+
+    const eventoAtivo = await env.DB.prepare(
+      "SELECT id, name, start_date, registration_end_date, event_date, maps_url, whatsapp_group_url FROM events WHERE id = ? AND active = 1 LIMIT 1"
+    ).bind(evento).first();
+    if (!eventoAtivo) return resposta({ sucesso: false, mensagem: "Evento não encontrado ou inativo." }, 404);
+
+    const partesHoje = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Fortaleza", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(new Date());
+    const hojeFortaleza = `${partesHoje.find(p => p.type === "year").value}-${partesHoje.find(p => p.type === "month").value}-${partesHoje.find(p => p.type === "day").value}`;
+    const [categoriasResult, percursosResult, loteAtual] = await Promise.all([
+      env.DB.prepare(
+        "SELECT c.id, c.name, c.max_age, c.is_local, c.participation_type, c.composition, c.required_documents, c.route_id, r.name AS route_name, r.distance_km AS route_distance_km FROM categories c LEFT JOIN routes r ON r.id = c.route_id AND r.event_id = c.event_id AND r.active = 1 WHERE c.event_id = ? AND c.active = 1 ORDER BY c.name"
+      ).bind(evento).all(),
+      env.DB.prepare(
+        "SELECT name, distance_km, elevation_m, description FROM routes WHERE event_id = ? AND active = 1 ORDER BY sort_order, name"
+      ).bind(evento).all(),
+      env.DB.prepare(
+        "SELECT id, name, general_amount_cents, local_amount_cents, double_amount_cents FROM batches WHERE event_id = ? AND active = 1 AND date(start_date) <= date(?) AND date(end_date) >= date(?) ORDER BY date(start_date) DESC, created_at DESC LIMIT 1"
+      ).bind(evento, hojeFortaleza, hojeFortaleza).first()
+    ]);
+
+    const categoriasContexto = await Promise.all((categoriasResult.results || []).map(async c => {
+      let tabelaPreco = loteAtual;
+      if (loteAtual && c.route_id) {
+        tabelaPreco = await env.DB.prepare(
+          "SELECT general_amount_cents, local_amount_cents, double_amount_cents FROM batch_route_prices WHERE batch_id = ? AND route_id = ? AND event_id = ? LIMIT 1"
+        ).bind(loteAtual.id, c.route_id, evento).first();
+      }
+      const dupla = String(c.participation_type || "INDIVIDUAL") === "DUPLA";
+      const local = Number(c.is_local) === 1;
+      const valorCentavos = dupla
+        ? Number(tabelaPreco?.double_amount_cents ?? tabelaPreco?.general_amount_cents ?? 0)
+        : (local
+          ? Number(tabelaPreco?.local_amount_cents ?? tabelaPreco?.general_amount_cents ?? 0)
+          : Number(tabelaPreco?.general_amount_cents ?? 0));
+      return {
+        nome: c.name,
+        idadeMaxima: c.max_age,
+        categoriaLocal: local,
+        tipoParticipacao: c.participation_type,
+        composicao: c.composition,
+        documentosExigidos: c.required_documents,
+        percurso: c.route_name || null,
+        distanciaKm: c.route_distance_km == null ? null : Number(c.route_distance_km),
+        precoAtual: valorCentavos > 0 ? valorCentavos / 100 : null
+      };
+    }));
+
+    const contextoEvento = {
+      evento: {
+        nome: eventoAtivo.name,
+        data: eventoAtivo.event_date || null,
+        aberturaInscricoes: eventoAtivo.start_date || null,
+        encerramentoInscricoes: eventoAtivo.registration_end_date || null,
+        inscricoesAbertas: obterPeriodoInscricoes(eventoAtivo).aberto,
+        mapaGeral: eventoAtivo.maps_url || null,
+        grupoWhatsapp: eventoAtivo.whatsapp_group_url || null,
+        loteAtual: loteAtual?.name || null
+      },
+      categorias: categoriasContexto,
+      percursos: (percursosResult.results || []).map(r => ({
+        nome: r.name,
+        distanciaKm: r.distance_km == null ? null : Number(r.distance_km),
+        altimetriaM: r.elevation_m == null ? null : Number(r.elevation_m),
+        descricao: r.description || ""
+      }))
+    };
+
+    const historico = Array.isArray(body.historico) ? body.historico.slice(-4).filter(item => {
+      const texto = String(item?.conteudo || "").trim();
+      return texto && texto.length <= 700 && !/(?:\b\d{8,}\b|@|\bcpf\b|\btelefone\b|\be-?mail\b)/i.test(texto);
+    }).map(item => ({
+      role: item?.papel === "assistant" ? "assistant" : "user",
+      content: String(item.conteudo).trim()
+    })) : [];
+
+    const contextoPrivacidade = [
+      "Política de Privacidade do portal: responsável pelo tratamento: organização do Itaitinga MTB Race, sob responsabilidade de Jean Braz.",
+      "Canal de privacidade e exercício de direitos: sac.itaitingamtbrace@gmail.com.",
+      "O portal pode tratar nome, CPF, nascimento, sexo, telefone, e-mail, cidade, estado, equipe, categoria, dados de inscrição, situação e referências de pagamento, documentos exigidos pela categoria e dados técnicos de segurança.",
+      "Finalidades: registrar e administrar inscrições, verificar requisitos, organizar atletas, conferir documentos, gerenciar pagamentos, prestar suporte, enviar comunicações operacionais, prevenir fraude e cumprir obrigações legais.",
+      "Fornecedores descritos na política: Cloudflare (hospedagem, banco e segurança), Google (armazenamento integrado), InfinitePay (checkout e pagamentos). A organização informa que não comercializa dados pessoais.",
+      "Pedidos de acesso, correção, informação, eliminação quando cabível e demais direitos devem ser encaminhados ao canal de privacidade. A organização pode confirmar a identidade e conservar dados quando houver fundamento legal.",
+      "O registro de ciência da política não significa autorização irrestrita para qualquer uso dos dados."
+    ].join("\n");
+
+    const system = [
+      "Você é a assistente virtual oficial do Itaitinga MTB Race. Responda sempre em português brasileiro, com clareza, educação e objetividade.",
+      "Use exclusivamente os dados do evento, categorias e percursos fornecidos no contexto e as informações de privacidade abaixo. Não invente datas, horários, preços, regras, premiações, exigências, prazos ou links.",
+      "Se a informação não estiver no contexto, diga que não consegue confirmá-la e oriente o participante a falar com a organização pelo canal oficial sac.itaitingamtbrace@gmail.com.",
+      "REGULAMENTO: não há conteúdo integral do regulamento definitivo validado nesta base. Não interprete nem invente regras de prova. Para perguntas sobre elegibilidade, punições, segurança, equipamentos, premiação ou regras específicas, informe que a organização precisa confirmar.",
+      "INSCRIÇÃO E PAGAMENTO: explique apenas procedimentos gerais. Para consultar uma inscrição individual ou situação de pagamento, encaminhe ao formulário “Consultar Inscrição” no portal. Nunca peça CPF, documento, senha, código de pagamento ou dados bancários no chat.",
+      "PRIVACIDADE: não solicite dados pessoais ou sensíveis. Não revele dados de participantes. Para direitos LGPD, informe o e-mail sac.itaitingamtbrace@gmail.com. Não dê aconselhamento jurídico definitivo.",
+      "Não afirme que executou cancelamento, alteração, reembolso ou qualquer ação no sistema. O chat apenas orienta; não altera inscrições nem pagamentos.",
+      "Mantenha a resposta preferencialmente abaixo de 120 palavras. Se apropriado, indique o próximo passo mais útil."
+    ].join("\n");
+
+    const messages = [
+      { role: "system", content: system + "\n\nDADOS ATUAIS DO EVENTO:\n" + JSON.stringify(contextoEvento) + "\n\nRESUMO DA POLÍTICA DE PRIVACIDADE:\n" + contextoPrivacidade },
+      ...historico,
+      { role: "user", content: mensagem }
+    ];
+
+    const geracao = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+      messages,
+      max_tokens: 420,
+      temperature: 0.2
+    });
+    const texto = String(
+      geracao?.response ||
+      geracao?.choices?.[0]?.message?.content ||
+      geracao?.result?.response ||
+      ""
+    ).trim();
+    if (!texto) return resposta({ sucesso: false, mensagem: "Não consegui formular uma resposta agora. Tente novamente ou fale com a organização." }, 502);
+    return resposta({ sucesso: true, resposta: texto });
+  } catch (erro) {
+    console.error("ERRO NO ASSISTENTE PUBLICO:", erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "O atendimento está temporariamente indisponível. Tente novamente em instantes." }, 503);
+  }
+}
+
 async function verificarTurnstilePublico(request, env) {
   const secret = String(env.TURNSTILE_SECRET_KEY || "").trim();
   if (!secret) {
@@ -4842,6 +4990,14 @@ export default {
     const response = await (async () => {
       const url = new URL(request.url);
       try {
+
+      if (url.pathname === "/public/assistant" && request.method === "POST") {
+        const verificacaoTurnstile = await verificarTurnstilePublico(request, env);
+        if (verificacaoTurnstile) return verificacaoTurnstile;
+        const limiteAssistente = await verificarLimiteApiPublica(request, env, "assistant-chat", 12, 60000, 300000);
+        if (limiteAssistente) return limiteAssistente;
+        return await responderAssistentePublico(request, env);
+      }
 
       if (url.pathname === "/public/event" && request.method === "GET") {
         const evento = String(url.searchParams.get("evento") || "").trim().toUpperCase();
