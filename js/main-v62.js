@@ -6142,8 +6142,12 @@ document.addEventListener("click", async function (event) {
   const oldText = button.textContent;
   button.disabled = true; button.textContent = "CARREGANDO...";
   try {
-    const params = new URLSearchParams({ token: session.token, fileId, evento: EVENTO_ATUAL });
-    const response = await fetch(`${WORKER_API_URL}/admin/registration-file?${params.toString()}`);
+    const params = new URLSearchParams({ fileId, evento: EVENTO_ATUAL });
+    const response = await fetch(WORKER_API_URL + "/admin/registration-file?" + params.toString(), {
+      method: "GET",
+      headers: { Authorization: "Bearer " + session.token },
+      cache: "no-store"
+    });
     if (!response.ok) { let msg = "Não foi possível obter o documento."; try { msg = (await response.json()).mensagem || msg; } catch (_) {} throw new Error(msg); }
     const blob = await response.blob();
     const objectUrl = URL.createObjectURL(blob);
