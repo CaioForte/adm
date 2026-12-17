@@ -66,3 +66,19 @@ test("HTML do ADM carrega o painel JavaScript esperado", () => {
   assert.match(html, /js\/main-v62\.js/);
   assert.match(html, /id=["']loginForm["']/);
 });
+
+test("login administrativo possui rate limiting dedicado por IP", () => {
+  const worker = read("cloudflare/worker.js");
+  assert.match(worker, /verificarBloqueioLogin\(request, env\)/);
+  assert.match(worker, /registrarFalhaLogin\(env, controleLogin\.ipHash\)/);
+  assert.match(worker, /admin-login/);
+  assert.match(worker, /request_count \+ 1 >= 8/);
+});
+
+test("documentos administrativos usam Bearer token, nunca token na URL", () => {
+  const worker = read("cloudflare/worker.js");
+  const frontend = read("js/main-v62.js");
+  assert.match(worker, /Authorization.*Bearer/);
+  assert.match(frontend, /Authorization: "Bearer " \+ session\.token/);
+  assert.doesNotMatch(frontend, /new URLSearchParams\(\{\s*token:\s*session\.token,\s*fileId/);
+});
