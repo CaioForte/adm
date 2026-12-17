@@ -7124,6 +7124,15 @@ function abrirEdicao() {
       ? ""
       : valor(inscricaoAtual, "telefone", "whatsapp");
 
+  const dataNascimento = String(inscricaoAtual.dataNascimento || "").slice(0, 10);
+  document.getElementById("editDataNascimento").value =
+    /^\d{4}-\d{2}-\d{2}$/.test(dataNascimento) ? dataNascimento : "";
+  document.getElementById("editSexo").value = String(inscricaoAtual.sexo || "").toUpperCase();
+  document.getElementById("editEstado").value = String(inscricaoAtual.estado || "").toUpperCase();
+  document.getElementById("editCidade").value = inscricaoAtual.cidade || "";
+  document.getElementById("editPcd").value = inscricaoAtual.pcd || "";
+  document.getElementById("editEquipe").value = inscricaoAtual.equipe || "";
+
   const categoria = valor(inscricaoAtual, "categoria");
   preencherSelectCategorias_("editCategoria", categoria === "—" ? "" : categoria);
   const categoriaAtual = document.getElementById("editCategoria").value;
@@ -7289,6 +7298,12 @@ document
           cpf: document.getElementById("editCpf").value.trim(),
           email: document.getElementById("editEmail").value.trim(),
           telefone: document.getElementById("editTelefone").value.trim(),
+          dataNascimento: document.getElementById("editDataNascimento").value,
+          sexo: document.getElementById("editSexo").value,
+          estado: document.getElementById("editEstado").value.trim().toUpperCase(),
+          cidade: document.getElementById("editCidade").value.trim(),
+          pcd: document.getElementById("editPcd").value.trim(),
+          equipe: document.getElementById("editEquipe").value.trim(),
           categoria: document.getElementById("editCategoria").value,
           valor: document.getElementById("editValor").value,
           cortesia: document.getElementById("editCortesia").checked,

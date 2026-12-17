@@ -2882,6 +2882,12 @@ async function editarInscricaoD1(request, env) {
   const cpf = String(body.cpf || "").replace(/\D/g, "");
   const email = String(body.email || "").trim();
   const telefone = String(body.telefone || "").trim();
+  const dataNascimento = String(body.dataNascimento ?? "").trim();
+  const sexo = String(body.sexo ?? "").trim().toUpperCase();
+  const estado = String(body.estado ?? "").trim().toUpperCase();
+  const cidade = String(body.cidade ?? "").trim();
+  const pcd = String(body.pcd ?? "").trim();
+  const equipe = String(body.equipe ?? "").trim();
   const categoria = String(body.categoria || "").trim();
   const observacao = String(body.observacao || "").trim();
   const cortesiaSolicitada = body.cortesia === true || String(body.cortesia || "").toLowerCase() === "true";
@@ -2896,13 +2902,18 @@ async function editarInscricaoD1(request, env) {
   return resposta({ sucesso: false, mensagem: "Informe um e-mail válido." }, 400);
 }
   if (telefone.length > 40) return resposta({ sucesso: false, mensagem: "Telefone inválido." }, 400);
+  if (dataNascimento && !/^\d{4}-\d{2}-\d{2}$/.test(dataNascimento)) return resposta({ sucesso: false, mensagem: "Data de nascimento inválida." }, 400);
+  if (sexo && !["MASCULINO","FEMININO"].includes(sexo)) return resposta({ sucesso: false, mensagem: "Selecione um sexo válido." }, 400);
+  if (estado && !/^[A-Z]{2}$/.test(estado)) return resposta({ sucesso: false, mensagem: "Informe uma UF válida com duas letras." }, 400);
+  if (cidade.length > 120 || pcd.length > 80 || equipe.length > 120) return resposta({ sucesso: false, mensagem: "Cidade, PCD ou equipe excede o limite permitido." }, 400);
   if (!categoria || categoria.length > 160) return resposta({ sucesso: false, mensagem: "Selecione uma categoria válida." }, 400);
   if (!Number.isFinite(valor) || valor < 0 || valor > 999999999) return resposta({ sucesso: false, mensagem: "Informe um valor válido para a inscrição." }, 400);
   if (observacao.length > 2000) return resposta({ sucesso: false, mensagem: "A observação deve ter até 2.000 caracteres." }, 400);
 
   const atual = await env.DB.prepare(`
     SELECT id, registration_number, category_name, category_id, batch_id, created_at,
-           pair_id, payment_status, is_courtesy, amount_cents
+           pair_id, payment_status, is_courtesy, amount_cents,
+           birth_date, sex, state, city, pcd, team
     FROM registrations
     WHERE event_id = ? AND (registration_number = ? OR id = ?)
     LIMIT 1
@@ -2980,6 +2991,7 @@ async function editarInscricaoD1(request, env) {
     const atualizarAtleta = env.DB.prepare(`
       UPDATE registrations
       SET name = ?, cpf = ?, cpf_normalized = ?, email = ?, phone = ?,
+          birth_date = ?, sex = ?, state = ?, city = ?, pcd = ?, team = ?,
           category_id = ?, category_name = ?, amount_cents = ?, is_courtesy = ?, notes = ?,
           payment_status = CASE
             WHEN ? = 1 THEN 'PAGO'
@@ -3000,7 +3012,9 @@ async function editarInscricaoD1(request, env) {
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND event_id = ?
     `).bind(
-      nome, cpf, cpf, email, telefone, categoriaExiste.id, categoria,
+      nome, cpf, cpf, email, telefone,
+      dataNascimento || null, sexo || null, estado || null, cidade || null, pcd || null, equipe || null,
+      categoriaExiste.id, categoria,
       cortesiaSolicitada ? 0 : (precisaRecalcularPreco ? valorRestauradoCentavos : Math.round(valor * 100)),
       cortesiaSolicitada ? 1 : 0,
       observacao,
