@@ -3441,18 +3441,106 @@ async function alterarPagamentoInscricaoD1(env, body) {
   const evento=String(body.evento||"").trim().toUpperCase();
   const identificador=String(body.id||"").trim();
   const pagamento=String(body.pagamento||"").trim().toUpperCase();
+  const formaRaw=String(body.formaPagamento||"").trim().toUpperCase();
+
   if(!evento||!identificador) return resposta({sucesso:false,mensagem:"Informe a inscrição."},400);
   if(!["PENDENTE","PAGO","CANCELADO"].includes(pagamento)) return resposta({sucesso:false,mensagem:"Status de pagamento inválido."},400);
-  const inscricao=await env.DB.prepare("SELECT id,registration_number FROM registrations WHERE event_id=? AND (registration_number=? OR id=?) LIMIT 1").bind(evento,identificador,identificador).first();
-  if(!inscricao) return resposta({sucesso:false,mensagem:"Inscrição não encontrada neste evento."},404);
-  if(pagamento==="PAGO"){
-    const comprovante=await env.DB.prepare("SELECT id FROM registration_documents WHERE registration_id=? LIMIT 1").bind(inscricao.id).first();
-    if(!comprovante) return resposta({sucesso:false,mensagem:"Anexe pelo menos um documento/comprovante antes de marcar o pagamento como Pago."},409);
-  }
-  await env.DB.prepare("UPDATE registrations SET payment_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(pagamento,inscricao.id,evento).run();
-  return resposta({sucesso:true,dados:{atualizado:true,numeroInscricao:inscricao.registration_number,pagamento}});
-}
 
+  const inscricao=await env.DB.prepare(`
+    SELECT id,registration_number,order_nsu,checkout_url,payment_status,pair_id,amount_cents
+    FROM registrations
+    WHERE event_id=? AND (registration_number=? OR id=?)
+    LIMIT 1
+  `).bind(evento,identificador,identificador).first();
+
+  if(!inscricao) return resposta({sucesso:false,mensagem:"Inscrição não encontrada neste evento."},404);
+
+  if(pagamento==="PAGO"){
+    const formasPermitidas={
+      DINHEIRO:"Dinheiro",
+      PIX:"Pix",
+      TRANSFERENCIA:"Transferência",
+      OUTRO:"Outro"
+    };
+    const forma=formasPermitidas[formaRaw];
+    if(!forma) return resposta({sucesso:false,mensagem:"Informe uma forma válida de recebimento: dinheiro, Pix, transferência ou outro."},400);
+
+    if(String(inscricao.payment_status||"").toUpperCase()==="PAGO"){
+      return resposta({sucesso:false,mensagem:"Esta inscrição já está marcada como paga."},409);
+    }
+
+    // Não misturar recebimento administrativo com um checkout online ainda associado.
+    if(String(inscricao.order_nsu||"").trim()||String(inscricao.checkout_url||"").trim()){
+      return resposta({sucesso:false,mensagem:"Esta inscrição possui um checkout InfinitePay associado. Antes de registrar um recebimento administrativo, cancele ou desvincule o checkout para evitar cobrança duplicada."},409);
+    }
+
+    const atualizado=await env.DB.prepare(`
+      UPDATE registrations
+      SET payment_status='PAGO',
+          registration_status=CASE
+            WHEN email IS NOT NULL AND trim(email)<>''
+              AND birth_date IS NOT NULL AND sex IS NOT NULL
+              AND phone IS NOT NULL AND state IS NOT NULL AND city IS NOT NULL
+            THEN 'CONFIRMADO' ELSE 'PENDENTE' END,
+          payment_method=?, payment_date=CURRENT_TIMESTAMP,
+          transaction_nsu=NULL, updated_at=CURRENT_TIMESTAMP
+      WHERE id=? AND event_id=? AND UPPER(COALESCE(payment_status,''))<>'PAGO'
+        AND COALESCE(order_nsu,'')='' AND COALESCE(checkout_url,'')=''
+    `).bind(forma+" (administrativo)",inscricao.id,evento).run();
+
+    if(Number(atualizado?.meta?.changes||0)!==1){
+      return resposta({sucesso:false,mensagem:"Não foi possível registrar o pagamento. A inscrição pode ter sido atualizada por outra operação; atualize os dados e tente novamente."},409);
+    }
+
+    // No pagamento integral de uma dupla, o atleta com valor zero é coberto
+    // pelo recebimento do atleta pagante, seguindo a regra da InfinitePay.
+    if(inscricao.pair_id){
+      const parceiro=await env.DB.prepare(`
+        SELECT id,amount_cents,payment_status
+        FROM registrations
+        WHERE event_id=? AND pair_id=? AND id<>?
+        LIMIT 1
+      `).bind(evento,inscricao.pair_id,inscricao.id).first();
+
+      if(parceiro && Number(parceiro.amount_cents||0)===0 && String(parceiro.payment_status||"").toUpperCase()!=="PAGO"){
+        await env.DB.prepare(`
+          UPDATE registrations
+          SET payment_status='PAGO',
+              registration_status=CASE
+                WHEN email IS NOT NULL AND trim(email)<>''
+                  AND birth_date IS NOT NULL AND sex IS NOT NULL
+                  AND phone IS NOT NULL AND state IS NOT NULL AND city IS NOT NULL
+                THEN 'CONFIRMADO' ELSE 'PENDENTE' END,
+              payment_method=?, payment_date=CURRENT_TIMESTAMP,
+              transaction_nsu=NULL, updated_at=CURRENT_TIMESTAMP
+          WHERE id=? AND event_id=? AND pair_id=? AND amount_cents=0
+            AND UPPER(COALESCE(payment_status,''))<>'PAGO'
+        `).bind(forma+" (administrativo)",parceiro.id,evento,inscricao.pair_id).run();
+      }
+    }
+
+    return resposta({sucesso:true,dados:{
+      atualizado:true,
+      numeroInscricao:inscricao.registration_number,
+      pagamento:"PAGO",
+      statusInscricao:"CONFIRMADO",
+      formaPagamento:forma,
+      origem:"ADMINISTRATIVO"
+    }});
+  }
+
+  await env.DB.prepare(`
+    UPDATE registrations
+    SET payment_status=?,updated_at=CURRENT_TIMESTAMP
+    WHERE id=? AND event_id=?
+  `).bind(pagamento,inscricao.id,evento).run();
+
+  return resposta({sucesso:true,dados:{
+    atualizado:true,
+    numeroInscricao:inscricao.registration_number,
+    pagamento
+  }});
+}
 async function obterArquivoDocumentoInscricao(request, env) {
   const url=new URL(request.url), token=url.searchParams.get("token")||"", fileId=url.searchParams.get("fileId")||"", evento=String(url.searchParams.get("evento")||"").trim().toUpperCase();
   const admin=await validarSessao(token,env);
