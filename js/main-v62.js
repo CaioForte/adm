@@ -6407,18 +6407,8 @@ fileUpload?.addEventListener(
         throw new Error(uploadResult.mensagem || "Não foi possível enviar o arquivo.");
       }
 
-      // Regra de negócio: comprovante anexado = pagamento Pago.
-      // A alteração de pagamento também é processada pelo Worker/D1,
-      // usando a mesma sessão administrativa.
-      await apiPost(
-        "alterarPagamento",
-        {
-          token: s.token,
-          id: id,
-          evento: EVENTO_ATUAL,
-          pagamento: "Pago"
-        }
-      );
+      // Anexar um arquivo não altera o status nem os dados do pagamento.
+      // A alteração financeira é feita exclusivamente em "Alterar pagamento".
 
 
       /* -----------------------------
