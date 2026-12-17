@@ -6550,9 +6550,7 @@ async function abrirAlteracaoPagamento() {
 
 window.abrirAlteracaoPagamento = abrirAlteracaoPagamento;
 
-// Fallback de eventos para os botões do modal.
-// O botão ALTERAR PAGAMENTO também possui onclick inline no HTML para
-// garantir funcionamento mesmo quando o conteúdo do modal for recriado.
+// Eventos delegados para os botões do modal.
 document.addEventListener('click', async (event) => {
   const target = event.target;
   const paymentButton = target && target.closest ? target.closest('#paymentAction') : null;
@@ -6561,7 +6559,7 @@ document.addEventListener('click', async (event) => {
   if (paymentButton) {
     event.preventDefault();
     event.stopPropagation();
-    // O onclick inline já chama a função; não executamos novamente.
+    await abrirAlteracaoPagamento();
     return;
   }
 
