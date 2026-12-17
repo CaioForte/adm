@@ -4224,7 +4224,7 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
     for(const d of docs){
       const tipo=String(d.tipo||"").trim().toUpperCase();
       const mime=String(d.mimeType||"").trim().toLowerCase();
-      const base64=String(d.arquivoBase64||"").replace(/\\s/g,"");
+      const base64=String(d.arquivoBase64||"").replace(/\s/g,"");
       if(!obrigatorios.includes(tipo))return resposta({sucesso:false,mensagem:"Documento não solicitado na categoria: "+tipo+"."},400);
       if(!permitidos.has(mime))return resposta({sucesso:false,mensagem:"Formato não permitido. Envie PDF, JPG, PNG ou WEBP."},400);
       if(!base64||base64.length>7*1024*1024||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64)||base64.length%4===1)
