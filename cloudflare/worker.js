@@ -4437,6 +4437,46 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
   }catch(e){console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",e?.message||String(e));return resposta({sucesso:false,mensagem:e?.message||"Não foi possível concluir o cadastro do Atleta 2."},500);}
 }
 
+
+async function verificarTurnstilePublico(request, env) {
+  const secret = String(env.TURNSTILE_SECRET_KEY || "").trim();
+  if (!secret) {
+    return resposta({ sucesso: false, mensagem: "A verificação anti-robô está temporariamente indisponível. Tente novamente em instantes." }, 503);
+  }
+
+  const body = await request.clone().json().catch(() => ({}));
+  const token = String(body.turnstileToken || "").trim();
+  if (!token || token.length > 2048) {
+    return resposta({ sucesso: false, mensagem: "Confirme a verificação de segurança para continuar." }, 403);
+  }
+
+  try {
+    const form = new URLSearchParams();
+    form.set("secret", secret);
+    form.set("response", token);
+    const ip = request.headers.get("CF-Connecting-IP");
+    if (ip) form.set("remoteip", ip);
+
+    const verificacao = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString()
+    });
+    const resultado = await verificacao.json().catch(() => ({}));
+    const hostname = String(resultado.hostname || "").toLowerCase();
+    const action = String(resultado.action || "");
+    if (!verificacao.ok || resultado.success !== true ||
+        hostname !== "itaitinga-mtb-inscricoes.pages.dev" ||
+        action !== "public_api") {
+      return resposta({ sucesso: false, mensagem: "A verificação de segurança expirou ou não foi concluída. Tente novamente." }, 403);
+    }
+    return null;
+  } catch (erro) {
+    console.error("ERRO AO VALIDAR TURNSTILE:", erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "Não foi possível validar a verificação de segurança. Tente novamente." }, 503);
+  }
+}
+
 async function verificarLimiteApiPublica(request, env, rota, limite, janelaMs, bloqueioMs) {
   const ip = request.headers.get("CF-Connecting-IP");
   if (!ip) {
@@ -4869,34 +4909,46 @@ export default {
 
 
       if (url.pathname === "/public/registration-check" && request.method === "POST") {
+        const verificacaoTurnstile = await verificarTurnstilePublico(request, env);
+        if (verificacaoTurnstile) return verificacaoTurnstile;
         const limitePublico = await verificarLimiteApiPublica(request, env, "registration-check", 8, 60000, 300000);
         if (limitePublico) return limitePublico;
         return await verificarCadastroCpfPublico(request, env);
       }
 
       if (url.pathname === "/public/registration-lookup" && request.method === "POST") {
+        const verificacaoTurnstile = await verificarTurnstilePublico(request, env);
+        if (verificacaoTurnstile) return verificacaoTurnstile;
         const limiteConsulta = await verificarLimiteConsultaCpf(request, env);
         if (limiteConsulta) return limiteConsulta;
         return await consultarInscricaoPublica(request, env);
       }
       if (url.pathname === "/public/registration-payment-option" && request.method === "POST") {
+        const verificacaoTurnstile = await verificarTurnstilePublico(request, env);
+        if (verificacaoTurnstile) return verificacaoTurnstile;
         const limitePublico = await verificarLimiteApiPublica(request, env, "registration-payment-option", 8, 300000, 600000);
         if (limitePublico) return limitePublico;
         return await escolherPagamentoDuplaPublico(request, env);
       }
       if (url.pathname === "/public/registration-complete" && request.method === "POST") {
+        const verificacaoTurnstile = await verificarTurnstilePublico(request, env);
+        if (verificacaoTurnstile) return verificacaoTurnstile;
         const limitePublico = await verificarLimiteApiPublica(request, env, "registration-complete", 8, 600000, 600000);
         if (limitePublico) return limitePublico;
         return await completarCadastroAtletaDuplaPublico(request, env);
       }
 
       if (url.pathname === "/public/registration-status" && request.method === "POST") {
+        const verificacaoTurnstile = await verificarTurnstilePublico(request, env);
+        if (verificacaoTurnstile) return verificacaoTurnstile;
         const limitePublico = await verificarLimiteApiPublica(request, env, "registration-status", 20, 300000, 300000);
         if (limitePublico) return limitePublico;
         return await consultarStatusPorReferenciaPublica(request, env);
       }
 
       if (url.pathname === "/public/registrations" && request.method === "POST") {
+        const verificacaoTurnstile = await verificarTurnstilePublico(request, env);
+        if (verificacaoTurnstile) return verificacaoTurnstile;
         const limitePublico = await verificarLimiteApiPublica(request, env, "registrations", 5, 600000, 900000);
         if (limitePublico) return limitePublico;
         return await cadastrarInscricaoD1(request, env);
