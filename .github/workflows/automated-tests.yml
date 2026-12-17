@@ -28,3 +28,14 @@ jobs:
 
       - name: Executar testes automatizados
         run: npm test
+
+      - name: Preparar e validar arquivos públicos do painel
+        run: |
+          npm run build:assets
+          test -f dist/index.html
+          test -f dist/checklist.html
+          test -f dist/css/styles.css
+          test -f dist/css/checklist.css
+          test -f dist/js/main-v62.js
+          test -f dist/js/checklist.js
+          test -f dist/assets/favicon.png
