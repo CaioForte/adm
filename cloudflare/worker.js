@@ -1807,28 +1807,37 @@ async function cadastrarInscricaoD1(request, env) {
   ]);
 
   for (const atleta of atletas) {
-    // O Atleta 2 terá cadastro e documentos concluídos depois, pela consulta de CPF.
-    if (isPublic && categoriaDupla && atleta.indice === 2) continue;
+    // O Atleta 2 conclui o cadastro e envia seus documentos posteriormente pela consulta de CPF.
+    const atleta2CadastroPosterior = isPublic && categoriaDupla && atleta.indice === 2;
+    if (atleta2CadastroPosterior && atleta.documentos.length) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Os documentos do Atleta 2 devem ser enviados na etapa de conclusão do cadastro por CPF."
+      }, 400);
+    }
+
     const porTipo = new Map(
       atleta.documentos.map(d => [
         String(d.tipo || "").trim().toUpperCase(), d
       ])
     );
 
-    for (const tipo of obrigatorios) {
-      const doc = porTipo.get(tipo);
-      if (!doc || !String(doc.arquivoBase64 || "").trim()) {
-        return resposta({
-          sucesso: false,
-          mensagem: `Anexe o documento obrigatório ${tipo} do atleta ${atleta.indice}.`
-        }, 400);
+    if (!atleta2CadastroPosterior) {
+      for (const tipo of obrigatorios) {
+        const doc = porTipo.get(tipo);
+        if (!doc || !String(doc.arquivoBase64 || "").trim()) {
+          return resposta({
+            sucesso: false,
+            mensagem: `Anexe o documento obrigatório ${tipo} do atleta ${atleta.indice}.`
+          }, 400);
+        }
       }
     }
 
     for (const doc of atleta.documentos) {
       const tipo = String(doc.tipo || "").trim().toUpperCase();
-      const mime = String(doc.mimeType || "").toLowerCase();
-      const base64 = String(doc.arquivoBase64 || "");
+      const mime = String(doc.mimeType || "").trim().toLowerCase();
+      const base64 = String(doc.arquivoBase64 || "").replace(/\s/g, "");
 
       if (!obrigatorios.includes(tipo)) {
         return resposta({
@@ -1837,10 +1846,66 @@ async function cadastrarInscricaoD1(request, env) {
         }, 400);
       }
 
-      if (!permitidos.has(mime) || base64.length > 7 * 1024 * 1024) {
+      if (!permitidos.has(mime)) {
         return resposta({
           sucesso: false,
-          mensagem: "Os documentos devem ser PDF, JPG, PNG ou WEBP, com até 5 MB cada."
+          mensagem: "Formato não permitido. Envie PDF, JPG, PNG ou WEBP."
+        }, 400);
+      }
+
+      // Rejeita Base64 malformado antes de tentar decodificar.
+      if (!base64 || base64.length > 7 * 1024 * 1024 ||
+          !/^[A-Za-z0-9+/]*={0,2}$/.test(base64) ||
+          base64.length % 4 === 1) {
+        return resposta({
+          sucesso: false,
+          mensagem: "Arquivo vazio ou inválido. Envie novamente o documento."
+        }, 400);
+      }
+
+      let bytes;
+      try {
+        const binario = atob(base64);
+        bytes = new Uint8Array(binario.length);
+        for (let i = 0; i < binario.length; i++) {
+          bytes[i] = binario.charCodeAt(i);
+        }
+      } catch (_) {
+        return resposta({
+          sucesso: false,
+          mensagem: "Arquivo inválido ou corrompido. Envie novamente o documento."
+        }, 400);
+      }
+
+      if (!bytes.length || bytes.length > 5 * 1024 * 1024) {
+        return resposta({
+          sucesso: false,
+          mensagem: "Cada documento deve ter no máximo 5 MB."
+        }, 400);
+      }
+
+      const comecaCom = (assinatura) =>
+        assinatura.every((valor, indice) => bytes[indice] === valor);
+
+      let assinaturaValida = false;
+      if (mime === "application/pdf") {
+        assinaturaValida = comecaCom([0x25, 0x50, 0x44, 0x46, 0x2D]); // %PDF-
+      } else if (mime === "image/jpeg") {
+        assinaturaValida = comecaCom([0xFF, 0xD8, 0xFF]);
+      } else if (mime === "image/png") {
+        assinaturaValida = comecaCom([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+      } else if (mime === "image/webp") {
+        assinaturaValida =
+          bytes.length >= 12 &&
+          comecaCom([0x52, 0x49, 0x46, 0x46]) && // RIFF
+          bytes[8] === 0x57 && bytes[9] === 0x45 &&
+          bytes[10] === 0x42 && bytes[11] === 0x50; // WEBP
+      }
+
+      if (!assinaturaValida) {
+        return resposta({
+          sucesso: false,
+          mensagem: "O conteúdo do arquivo não corresponde ao formato informado."
         }, 400);
       }
     }
@@ -4144,9 +4209,41 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
     if(comp.includes("MISTA")&&sexo===parceiro?.sex)return resposta({sucesso:false,mensagem:"Esta categoria exige uma atleta e um atleta."},400);
     const obrigatorios=documentosCategoria(categoria.required_documents);
     if(Number(categoria.is_local)===1&&!obrigatorios.includes("COMPROVANTE_RESIDENCIA"))obrigatorios.push("COMPROVANTE_RESIDENCIA");
-    const docs=Array.isArray(a.documentos)?a.documentos:[],porTipo=new Map(docs.map(d=>[String(d.tipo||"").trim().toUpperCase(),d])),permitidos=new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
-    for(const tipo of obrigatorios){const d=porTipo.get(tipo);if(!d||!String(d.arquivoBase64||"").trim())return resposta({sucesso:false,mensagem:"Anexe o documento obrigatório "+tipo+" do Atleta 2."},400);}
-    for(const d of docs){if(!obrigatorios.includes(String(d.tipo||"").trim().toUpperCase())||!permitidos.has(String(d.mimeType||"").toLowerCase())||String(d.arquivoBase64||"").length>7*1024*1024)return resposta({sucesso:false,mensagem:"Confira os documentos do Atleta 2. Envie apenas PDF, JPG, PNG ou WEBP de até 5 MB."},400);}
+    const docs=Array.isArray(a.documentos)?a.documentos:[];
+    const permitidos=new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
+    const porTipo=new Map();
+    for(const d of docs){
+      const tipo=String(d.tipo||"").trim().toUpperCase();
+      if(porTipo.has(tipo))return resposta({sucesso:false,mensagem:"O mesmo tipo de documento foi enviado mais de uma vez para o Atleta 2."},400);
+      porTipo.set(tipo,d);
+    }
+    for(const tipo of obrigatorios){
+      const d=porTipo.get(tipo);
+      if(!d||!String(d.arquivoBase64||"").trim())return resposta({sucesso:false,mensagem:"Anexe o documento obrigatório "+tipo+" do Atleta 2."},400);
+    }
+    for(const d of docs){
+      const tipo=String(d.tipo||"").trim().toUpperCase();
+      const mime=String(d.mimeType||"").trim().toLowerCase();
+      const base64=String(d.arquivoBase64||"").replace(/\s/g,"");
+      if(!obrigatorios.includes(tipo))return resposta({sucesso:false,mensagem:"Documento não solicitado na categoria: "+tipo+"."},400);
+      if(!permitidos.has(mime))return resposta({sucesso:false,mensagem:"Formato não permitido. Envie PDF, JPG, PNG ou WEBP."},400);
+      if(!base64||base64.length>7*1024*1024||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64)||base64.length%4===1)
+        return resposta({sucesso:false,mensagem:"Arquivo vazio ou inválido. Envie novamente o documento."},400);
+      let bytes;
+      try{
+        const binario=atob(base64);
+        bytes=new Uint8Array(binario.length);
+        for(let i=0;i<binario.length;i++)bytes[i]=binario.charCodeAt(i);
+      }catch(_){return resposta({sucesso:false,mensagem:"Arquivo inválido ou corrompido. Envie novamente o documento."},400);}
+      if(!bytes.length||bytes.length>5*1024*1024)return resposta({sucesso:false,mensagem:"Cada documento deve ter no máximo 5 MB."},400);
+      const comecaCom=(assinatura)=>assinatura.every((valor,indice)=>bytes[indice]===valor);
+      let assinaturaValida=false;
+      if(mime==="application/pdf")assinaturaValida=comecaCom([0x25,0x50,0x44,0x46,0x2D]);
+      else if(mime==="image/jpeg")assinaturaValida=comecaCom([0xFF,0xD8,0xFF]);
+      else if(mime==="image/png")assinaturaValida=comecaCom([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]);
+      else if(mime==="image/webp")assinaturaValida=bytes.length>=12&&comecaCom([0x52,0x49,0x46,0x46])&&bytes[8]===0x57&&bytes[9]===0x45&&bytes[10]===0x42&&bytes[11]===0x50;
+      if(!assinaturaValida)return resposta({sucesso:false,mensagem:"O conteúdo do arquivo não corresponde ao formato informado."},400);
+    }
     for(const d of docs){const salvo=await uploadDocumentoInscricaoDrive(env,{...d,evento,nomeAtleta:nome,cpf},String(registro.registration_number||"").split("-")[0]);await env.DB.prepare("INSERT INTO registration_documents(id,registration_id,file_name,object_key,content_type) VALUES(?,?,?,?,?)").bind("RDOC-"+crypto.randomUUID().toUpperCase(),registro.id,String(d.tipo).toUpperCase()+" - "+String(d.nome||"documento"),"drive:"+salvo.fileId,String(d.mimeType||"application/octet-stream")).run();}
     const pagamentoDividido=Number(registro.amount_cents||0)>0&&Number(parceiro?.amount_cents||0)>0;
     const pago=String(registro.payment_status||"").toUpperCase()==="PAGO"||(!pagamentoDividido&&String(parceiro?.payment_status||"").toUpperCase()==="PAGO");
