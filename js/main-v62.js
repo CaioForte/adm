@@ -7482,7 +7482,7 @@ async function enviarComprovantePeloPagamento_(file, id, overlay) {
    SELETOR DE STATUS
    ===================================================== */
 
-function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar, idInscricao = idAtual) {
+function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar, idInscricao = null) {
   const antigo = document.getElementById("statusChoiceModal");
   if (antigo) antigo.remove();
 
@@ -7528,7 +7528,7 @@ function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar, idInscricao = i
           <div class="payment-proof-box">
             <div>
               <small>COMPROVANTE</small>
-              <p>O envio do comprovante é independente e não altera o status do pagamento.</p>
+              <p>Envie o comprovante para habilitar a confirmação do pagamento.</p>
             </div>
             <label class="payment-upload-comprovante" role="button">
               + INSERIR COMPROVANTE
