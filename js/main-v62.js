@@ -1082,12 +1082,19 @@ document
 
   try {
 
-    const url =
-      GOOGLE_SCRIPT_URL +
-      "?action=publicSiteConfig";
-
     const response =
-      await fetch(url);
+      await fetch(
+        GOOGLE_SCRIPT_URL,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "text/plain;charset=utf-8"
+          },
+          body: JSON.stringify({
+            action: "publicSiteConfig"
+          })
+        }
+      );
 
     const json =
       await response.json();
