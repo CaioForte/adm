@@ -2902,7 +2902,7 @@ async function editarInscricaoD1(request, env) {
   return resposta({ sucesso: false, mensagem: "Informe um e-mail válido." }, 400);
 }
   if (telefone.length > 40) return resposta({ sucesso: false, mensagem: "Telefone inválido." }, 400);
-  if (dataNascimento && !/^\\d{4}-\\d{2}-\\d{2}$/.test(dataNascimento)) return resposta({ sucesso: false, mensagem: "Data de nascimento inválida." }, 400);
+  if (dataNascimento && !/^\d{4}-\d{2}-\d{2}$/.test(dataNascimento)) return resposta({ sucesso: false, mensagem: "Data de nascimento inválida." }, 400);
   if (sexo && !["MASCULINO","FEMININO"].includes(sexo)) return resposta({ sucesso: false, mensagem: "Selecione um sexo válido." }, 400);
   if (estado && !/^[A-Z]{2}$/.test(estado)) return resposta({ sucesso: false, mensagem: "Informe uma UF válida com duas letras." }, 400);
   if (cidade.length > 120 || pcd.length > 80 || equipe.length > 120) return resposta({ sucesso: false, mensagem: "Cidade, PCD ou equipe excede o limite permitido." }, 400);
