@@ -509,25 +509,95 @@ async function apiPost(
 }
 
 
+function urlHttpsSegura_(valor, hostsPermitidos = null) {
+  try {
+    const url = new URL(String(valor || "").trim());
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (hostsPermitidos && !hostsPermitidos.includes(url.hostname.toLowerCase())) return null;
+    return url.href;
+  } catch (_) {
+    return null;
+  }
+}
+
+const HOSTS_CHECKOUT_PERMITIDOS_ = [
+  "checkout.infinitepay.com.br",
+  "pay.infinitepay.io"
+];
+
+function renderizarAcoesCheckout_(container, url, id = "", evento = "", permitirGerar = false) {
+  if (!container) return;
+  container.replaceChildren();
+
+  const checkoutSeguro = urlHttpsSegura_(url, HOSTS_CHECKOUT_PERMITIDOS_);
+  if (checkoutSeguro) {
+    const link = document.createElement("a");
+    link.href = checkoutSeguro;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "ABRIR CHECKOUT";
+
+    const copiar = document.createElement("button");
+    copiar.type = "button";
+    copiar.className = "action";
+    copiar.dataset.checkoutCopy = checkoutSeguro;
+    copiar.textContent = "COPIAR LINK";
+
+    container.append(link, document.createTextNode(" "), copiar);
+    return;
+  }
+
+  if (permitirGerar) {
+    const gerar = document.createElement("button");
+    gerar.type = "button";
+    gerar.className = "action";
+    gerar.dataset.checkoutGenerate = "true";
+    gerar.dataset.checkoutId = String(id || "");
+    gerar.dataset.checkoutEvent = String(evento || EVENTO_ATUAL);
+    gerar.textContent = "GERAR CHECKOUT";
+    container.appendChild(gerar);
+    return;
+  }
+
+  container.textContent = url && url !== "—" ? "Link de checkout inválido ou não confiável." : "—";
+}
+
 async function gerarCheckoutInscricao_(id, evento) {
   try {
     const sessao = getSession() || {};
     const r = await fetch(`${WORKER_API_URL}/admin/registration-checkout`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,evento,token:sessao.token})});
     const j = await r.json();
     if (!r.ok || !j.sucesso) throw new Error(j.mensagem || "Não foi possível gerar o checkout.");
-    const url = j.dados.checkoutUrl;
-    const el = document.getElementById("dCheckoutUrl");
-    if (el) el.innerHTML = `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">ABRIR CHECKOUT</a> <button type="button" class="action" onclick="copiarCheckoutInscricao_('${esc(url)}')">COPIAR LINK</button>`;
+    const url = urlHttpsSegura_(j.dados.checkoutUrl, HOSTS_CHECKOUT_PERMITIDOS_);
+    if (!url) throw new Error("O servidor retornou um link de checkout inválido.");
+    renderizarAcoesCheckout_(document.getElementById("dCheckoutUrl"), url);
     notificar("success", "CHECKOUT GERADO", "O link de pagamento está disponível no detalhe da inscrição.");
   } catch(e) { notificar("error", "ERRO NO CHECKOUT", e.message || "Erro ao gerar checkout."); }
 }
 
 async function copiarCheckoutInscricao_(url) {
-  try { await navigator.clipboard.writeText(url); notificar("success", "LINK COPIADO", "O link do checkout foi copiado."); }
-  catch(_) { window.prompt("Copie o link do checkout:",url); }
+  const checkoutSeguro = urlHttpsSegura_(url, HOSTS_CHECKOUT_PERMITIDOS_);
+  if (!checkoutSeguro) {
+    notificar("error", "LINK INVÁLIDO", "Não foi possível copiar um link de checkout não confiável.");
+    return;
+  }
+  try { await navigator.clipboard.writeText(checkoutSeguro); notificar("success", "LINK COPIADO", "O link do checkout foi copiado."); }
+  catch(_) { window.prompt("Copie o link do checkout:", checkoutSeguro); }
 }
-window.gerarCheckoutInscricao_ = gerarCheckoutInscricao_;
-window.copiarCheckoutInscricao_ = copiarCheckoutInscricao_;
+
+document.addEventListener("click", async event => {
+  const copiar = event.target.closest("[data-checkout-copy]");
+  if (copiar) {
+    event.preventDefault();
+    await copiarCheckoutInscricao_(copiar.dataset.checkoutCopy);
+    return;
+  }
+  const gerar = event.target.closest("[data-checkout-generate]");
+  if (gerar) {
+    event.preventDefault();
+    await gerarCheckoutInscricao_(gerar.dataset.checkoutId, gerar.dataset.checkoutEvent);
+  }
+});
 
 async function apiGet(
   action,
@@ -5940,20 +6010,25 @@ document
 
   const checkoutUrl = valor(x, "checkoutUrl", "checkout_url");
   const checkoutEl = document.getElementById("dCheckoutUrl");
-  if (checkoutEl) {
-    checkoutEl.innerHTML = checkoutUrl !== "—"
-      ? `<a href="${esc(checkoutUrl)}" target="_blank" rel="noopener noreferrer">ABRIR CHECKOUT</a> <button type="button" class="action" onclick="copiarCheckoutInscricao_('${esc(checkoutUrl)}')">COPIAR LINK</button>`
-      : (String(valor(x,"pagamento")).toUpperCase() !== "PAGO" && Number(x.valor || 0) > 0
-          ? `<button type="button" class="action" onclick="gerarCheckoutInscricao_('${esc(valor(x,"id"))}','${esc(valor(x,"evento") || EVENTO_ATUAL)}')">GERAR CHECKOUT</button>`
-          : "—");
-  }
+  const podeGerarCheckout = String(valor(x, "pagamento")).toUpperCase() !== "PAGO" && Number(x.valor || 0) > 0;
+  renderizarAcoesCheckout_(checkoutEl, checkoutUrl, valor(x, "id"), valor(x, "evento") || EVENTO_ATUAL, podeGerarCheckout);
 
   const receiptUrl = valor(x, "comprovanteUrl", "receiptUrl", "receipt_url");
   const receiptEl = document.getElementById("dComprovante");
   if (receiptEl) {
-    receiptEl.innerHTML = receiptUrl !== "—"
-      ? `<a href="${esc(receiptUrl)}" target="_blank" rel="noopener noreferrer" class="action">🧾 VER COMPROVANTE</a>`
-      : "—";
+    const comprovanteSeguro = urlHttpsSegura_(receiptUrl);
+    receiptEl.replaceChildren();
+    if (comprovanteSeguro) {
+      const linkComprovante = document.createElement("a");
+      linkComprovante.href = comprovanteSeguro;
+      linkComprovante.target = "_blank";
+      linkComprovante.rel = "noopener noreferrer";
+      linkComprovante.className = "action";
+      linkComprovante.textContent = "🧾 VER COMPROVANTE";
+      receiptEl.appendChild(linkComprovante);
+    } else {
+      receiptEl.textContent = "—";
+    }
   }
 
   const validateBtn =
