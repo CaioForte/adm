@@ -8,8 +8,8 @@ await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 
 // Publicar somente os arquivos necessários ao painel e à página de checklist.
-// Não copiar o Worker, migrações SQL, documentação ou arquivos de configuração.
-for (const file of ["index.html", "checklist.html", "_redirects"]) {
+// O arquivo _headers define as proteções HTTP dos assets estáticos do Worker.
+for (const file of ["index.html", "checklist.html", "_redirects", "_headers"]) {
   await copyFile(path.join(root, file), path.join(output, file));
 }
 
