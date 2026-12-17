@@ -79,7 +79,7 @@ test("documentos administrativos usam Bearer token, nunca token na URL", () => {
   const worker = read("cloudflare/worker.js");
   const frontend = read("js/main-v62.js");
   assert.match(worker, /request\.headers\.get\("Authorization"\)/);
-  assert.match(worker, /Bearer\\\\s\+\(\.\+\)/);
+  assert.ok(worker.includes("Bearer\\s+(.+)"));
   assert.match(frontend, /Authorization: "Bearer " \+ session\.token/);
   assert.doesNotMatch(frontend, /new URLSearchParams\(\{\s*token:\s*session\.token,\s*fileId/);
 });
