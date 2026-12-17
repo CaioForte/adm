@@ -1164,6 +1164,7 @@ async function obterDashboard(request, env) {
           CASE
 
             WHEN UPPER(TRIM(registration_status)) = 'CANCELADO'
+              OR UPPER(TRIM(payment_status)) = 'CANCELADO'
 
             THEN 1 ELSE 0
 
