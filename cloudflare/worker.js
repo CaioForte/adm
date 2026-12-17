@@ -4561,8 +4561,9 @@ async function responderAssistentePublico(request, env) {
     // Dados pessoais nunca devem ser enviados ao modelo. A consulta de inscrição
     // continua no fluxo próprio, protegido por Turnstile e limitação de tentativas.
     const contemDocumento = /(?:\b\d{11}\b|\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}\b)/.test(mensagem);
+    const contemContatoPessoal = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?9?\d{4}[-\s]?\d{4}/i.test(mensagem);
     const pedeConsultaPessoal = /\b(meu|minha|do meu|da minha)\b.{0,35}\b(inscri[cç][aã]o|pagamento|cadastro|protocolo)\b|\bconsultar\s+(minha\s+)?inscri[cç][aã]o\b|\bstatus\s+(da\s+)?(minha\s+)?inscri[cç][aã]o\b/i.test(mensagem);
-    if (contemDocumento || pedeConsultaPessoal) {
+    if (contemDocumento || contemContatoPessoal || pedeConsultaPessoal) {
       return resposta({
         sucesso: true,
         resposta: "Para proteger seus dados, a consulta individual não é feita pelo chat. Volte ao portal de inscrições e acesse “Consultar Inscrição”. Informe seu CPF no formulário próprio e conclua a verificação de segurança. Não envie CPF, documentos ou dados bancários nesta conversa."
