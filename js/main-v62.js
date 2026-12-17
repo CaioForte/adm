@@ -6514,8 +6514,8 @@ async function abrirAlteracaoPagamento() {
   abrirSeletorStatus_(
     'Alterar pagamento',
     atual,
-    ['Pendente', 'Cancelado'],
-    async novoPagamento => {
+    ['Pendente', 'Pago', 'Cancelado'],
+    async (novoPagamento, formaPagamento) => {
       const s = getSession();
       if (!s?.token) {
         showLogin();
@@ -6526,7 +6526,8 @@ async function abrirAlteracaoPagamento() {
         evento: EVENTO_ATUAL,
         token: s.token,
         id,
-        pagamento: novoPagamento
+        pagamento: novoPagamento,
+        ...(String(novoPagamento).toLowerCase() === 'pago' ? { formaPagamento } : {})
       });
 
       const refreshed = await apiGet('inscricao', {
@@ -7473,22 +7474,14 @@ async function enviarComprovantePeloPagamento_(file, id, overlay) {
       throw new Error(uploadResult.mensagem || 'Não foi possível enviar o comprovante.');
     }
 
-    // Regra: comprovante enviado => pagamento Pago.
-    // A atualização de pagamento é feita no Worker/D1 e valida
-    // novamente se existe um documento vinculado à inscrição.
-    await apiPost('alterarPagamento', {
-        evento: EVENTO_ATUAL,
-      token: s.token,
-      id,
-      pagamento: 'Pago'
-    });
+    // O comprovante é anexado sem alterar o status do pagamento.
 
     const refreshed = await apiGet('inscricao', {
       evento: EVENTO_ATUAL, token: s.token, id });
     inscricaoAtual = refreshed;
     preencherDetalhes(refreshed);
 
-    notificar('success', 'PAGAMENTO CONFIRMADO', 'Comprovante enviado. O pagamento foi alterado automaticamente para Pago.');
+    notificar('success', 'COMPROVANTE ENVIADO', 'Arquivo anexado à inscrição. O status do pagamento não foi alterado.');
 
     await carregarInscricoes();
     if (typeof atualizarCardsPagamentos === 'function') atualizarCardsPagamentos(inscricoes);
@@ -7542,10 +7535,20 @@ function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar) {
         </div>
 
         ${isPagamento ? `
+          <div class="payment-method-box" style="display:none;margin-top:14px">
+            <small>FORMA DE PAGAMENTO *</small>
+            <select class="payment-method-select" style="width:100%;margin-top:6px;padding:11px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827">
+              <option value="">Selecione a forma de pagamento</option>
+              <option value="DINHEIRO">Dinheiro</option>
+              <option value="PIX">Pix</option>
+              <option value="TRANSFERENCIA">Transferência</option>
+              <option value="OUTRO">Outro</option>
+            </select>
+          </div>
           <div class="payment-proof-box">
             <div>
               <small>COMPROVANTE</small>
-              <p>Anexe o comprovante para registrar o pagamento. Ao enviar por aqui, o pagamento será marcado automaticamente como <b>Pago</b>.</p>
+              <p>O envio do comprovante é independente e não altera o status do pagamento.</p>
             </div>
             <label class="payment-upload-comprovante" role="button">
               + INSERIR COMPROVANTE
@@ -7566,14 +7569,24 @@ function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar) {
   const confirmBtn = overlay.querySelector('.choice-confirm');
   const uploadLabel = overlay.querySelector('.payment-upload-comprovante');
   const uploadInput = uploadLabel?.querySelector('input');
+  const methodBox = overlay.querySelector('.payment-method-box');
+  const methodSelect = overlay.querySelector('.payment-method-select');
+  const atualizarFormaPagamento = () => {
+    const pago = isPagamento && String(selecionado).toLowerCase() === 'pago';
+    if (methodBox) methodBox.style.display = pago ? 'block' : 'none';
+  };
 
   overlay.querySelectorAll('.choice-option').forEach(btn => {
     btn.onclick = () => {
       selecionado = btn.dataset.value;
       overlay.querySelectorAll('.choice-option').forEach(x => x.classList.remove('selected'));
       btn.classList.add('selected');
+      atualizarFormaPagamento();
     };
   });
+
+  methodSelect?.addEventListener('change', atualizarFormaPagamento);
+  atualizarFormaPagamento();
 
   overlay.querySelector('.choice-close').onclick = () => overlay.remove();
   overlay.querySelector('.choice-cancel').onclick = () => overlay.remove();
@@ -7597,21 +7610,16 @@ function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar) {
   confirmBtn.onclick = async () => {
     if (!selecionado) return;
 
-    // Nunca permite marcar como Pago sem comprovante.
-    if (isPagamento && String(selecionado).toLowerCase() === 'pago') {
-      const arquivos = Array.isArray(inscricaoAtual?.arquivos)
-        ? inscricaoAtual.arquivos
-        : (Array.isArray(inscricaoAtual?.documentos) ? inscricaoAtual.documentos : []);
-      if (!arquivos.length) {
-        notificar('warning', 'COMPROVANTE NECESSÁRIO', 'Para marcar o pagamento como Pago, anexe um comprovante primeiro.');
-        return;
-      }
+    const formaPagamento = methodSelect?.value || '';
+    if (isPagamento && String(selecionado).toLowerCase() === 'pago' && !formaPagamento) {
+      notificar('warning', 'FORMA DE PAGAMENTO NECESSÁRIA', 'Selecione como o pagamento foi recebido.');
+      return;
     }
 
     confirmBtn.disabled = true;
     confirmBtn.textContent = "SALVANDO...";
     try {
-      await onConfirmar(selecionado);
+      await onConfirmar(selecionado, formaPagamento);
       overlay.remove();
     } catch (e) {
       confirmBtn.disabled = false;
@@ -7696,8 +7704,8 @@ async function alterarPagamentoDireto(id) {
   abrirSeletorStatus_(
     "Alterar pagamento",
     atual,
-    ["Pendente", "Cancelado"],
-    async novoPagamento => {
+    ["Pendente", "Pago", "Cancelado"],
+    async (novoPagamento, formaPagamento) => {
       const s = getSession();
       if (!s?.token) {
         showLogin();
@@ -7709,7 +7717,8 @@ async function alterarPagamentoDireto(id) {
         evento: EVENTO_ATUAL,
           token: s.token,
           id,
-          pagamento: novoPagamento
+          pagamento: novoPagamento,
+          ...(String(novoPagamento).toLowerCase() === 'pago' ? { formaPagamento } : {})
         });
 
         notificar(
