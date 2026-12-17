@@ -4437,6 +4437,93 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
   }catch(e){console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",e?.message||String(e));return resposta({sucesso:false,mensagem:e?.message||"Não foi possível concluir o cadastro do Atleta 2."},500);}
 }
 
+async function verificarLimiteApiPublica(request, env, rota, limite, janelaMs, bloqueioMs) {
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (!ip) {
+    return resposta({ sucesso: false, mensagem: "Não foi possível validar a origem da requisição. Tente novamente." }, 503);
+  }
+
+  const agora = Date.now();
+  const inicioJanela = agora - janelaMs;
+  const bloqueioAte = agora + bloqueioMs;
+
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+    const ipHash = bytesParaHex(new Uint8Array(digest));
+
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS public_api_rate_limits (
+        route_key TEXT NOT NULL,
+        ip_hash TEXT NOT NULL,
+        window_started_at INTEGER NOT NULL,
+        request_count INTEGER NOT NULL DEFAULT 0,
+        blocked_until INTEGER,
+        last_seen_at INTEGER NOT NULL,
+        PRIMARY KEY (route_key, ip_hash)
+      )
+    `).run();
+
+    const registro = await env.DB.prepare(`
+      INSERT INTO public_api_rate_limits
+        (route_key, ip_hash, window_started_at, request_count, blocked_until, last_seen_at)
+      VALUES (?, ?, ?, 1, NULL, ?)
+      ON CONFLICT(route_key, ip_hash) DO UPDATE SET
+        request_count = CASE
+          WHEN public_api_rate_limits.blocked_until > ?
+            THEN public_api_rate_limits.request_count
+          WHEN public_api_rate_limits.window_started_at <= ?
+            THEN 1
+          ELSE public_api_rate_limits.request_count + 1
+        END,
+        window_started_at = CASE
+          WHEN public_api_rate_limits.blocked_until > ?
+            THEN public_api_rate_limits.window_started_at
+          WHEN public_api_rate_limits.window_started_at <= ?
+            THEN ?
+          ELSE public_api_rate_limits.window_started_at
+        END,
+        blocked_until = CASE
+          WHEN public_api_rate_limits.blocked_until > ?
+            THEN public_api_rate_limits.blocked_until
+          WHEN public_api_rate_limits.window_started_at > ?
+            AND public_api_rate_limits.request_count >= ?
+            THEN ?
+          ELSE NULL
+        END,
+        last_seen_at = ?
+      RETURNING request_count, blocked_until
+    `).bind(
+      rota, ipHash, agora, agora,
+      agora, inicioJanela,
+      agora, inicioJanela, agora,
+      agora, inicioJanela, limite, bloqueioAte,
+      agora
+    ).first();
+
+    if (Number(registro?.blocked_until || 0) > agora) {
+      const segundos = Math.max(1, Math.ceil((Number(registro.blocked_until) - agora) / 1000));
+      const response = resposta({
+        sucesso: false,
+        mensagem: "Muitas tentativas em sequência. Aguarde um pouco e tente novamente.",
+        retryAfter: segundos
+      }, 429);
+      response.headers.set("Retry-After", String(segundos));
+      return response;
+    }
+
+    if (agora % 60_000 < 1_000) {
+      await env.DB.prepare(
+        "DELETE FROM public_api_rate_limits WHERE last_seen_at < ?"
+      ).bind(agora - 24 * 60 * 60_000).run();
+    }
+
+    return null;
+  } catch (erro) {
+    console.error("ERRO AO APLICAR LIMITE NA API PÚBLICA:", rota, erro?.message || String(erro));
+    return resposta({ sucesso: false, mensagem: "Não foi possível validar a requisição agora. Tente novamente em instantes." }, 503);
+  }
+}
+
 async function verificarLimiteConsultaCpf(request, env) {
   const ip = request.headers.get("CF-Connecting-IP");
   if (!ip) {
@@ -4782,6 +4869,8 @@ export default {
 
 
       if (url.pathname === "/public/registration-check" && request.method === "POST") {
+        const limitePublico = await verificarLimiteApiPublica(request, env, "registration-check", 8, 60000, 300000);
+        if (limitePublico) return limitePublico;
         return await verificarCadastroCpfPublico(request, env);
       }
 
@@ -4791,17 +4880,25 @@ export default {
         return await consultarInscricaoPublica(request, env);
       }
       if (url.pathname === "/public/registration-payment-option" && request.method === "POST") {
+        const limitePublico = await verificarLimiteApiPublica(request, env, "registration-payment-option", 8, 300000, 600000);
+        if (limitePublico) return limitePublico;
         return await escolherPagamentoDuplaPublico(request, env);
       }
       if (url.pathname === "/public/registration-complete" && request.method === "POST") {
+        const limitePublico = await verificarLimiteApiPublica(request, env, "registration-complete", 8, 600000, 600000);
+        if (limitePublico) return limitePublico;
         return await completarCadastroAtletaDuplaPublico(request, env);
       }
 
       if (url.pathname === "/public/registration-status" && request.method === "POST") {
+        const limitePublico = await verificarLimiteApiPublica(request, env, "registration-status", 20, 300000, 300000);
+        if (limitePublico) return limitePublico;
         return await consultarStatusPorReferenciaPublica(request, env);
       }
 
       if (url.pathname === "/public/registrations" && request.method === "POST") {
+        const limitePublico = await verificarLimiteApiPublica(request, env, "registrations", 5, 600000, 900000);
+        if (limitePublico) return limitePublico;
         return await cadastrarInscricaoD1(request, env);
       }
 
