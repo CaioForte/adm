@@ -7126,7 +7126,7 @@ function abrirEdicao() {
 
   const dataNascimento = String(inscricaoAtual.dataNascimento || "").slice(0, 10);
   document.getElementById("editDataNascimento").value =
-    /^\\d{4}-\\d{2}-\\d{2}$/.test(dataNascimento) ? dataNascimento : "";
+    /^\d{4}-\d{2}-\d{2}$/.test(dataNascimento) ? dataNascimento : "";
   document.getElementById("editSexo").value = String(inscricaoAtual.sexo || "").toUpperCase();
   document.getElementById("editEstado").value = String(inscricaoAtual.estado || "").toUpperCase();
   document.getElementById("editCidade").value = inscricaoAtual.cidade || "";
