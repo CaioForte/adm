@@ -5154,6 +5154,13 @@ export default {
 
 
 
+      // Rotas não reconhecidas pela API podem ser arquivos do painel.
+      // O binding ASSETS entrega index.html na raiz e os demais arquivos de dist.
+      if ((request.method === "GET" || request.method === "HEAD") && env.ASSETS) {
+        const assetResponse = await env.ASSETS.fetch(request);
+        if (assetResponse.status !== 404) return assetResponse;
+      }
+
       return resposta({
 
         sucesso: false,
