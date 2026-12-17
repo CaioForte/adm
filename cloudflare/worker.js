@@ -3001,6 +3001,18 @@ async function editarInscricaoD1(request, env) {
           registration_status = CASE
             WHEN ? = 1 THEN 'CONFIRMADO'
             WHEN ? = 1 THEN 'PENDENTE'
+            WHEN UPPER(COALESCE(registration_status,'')) = 'CANCELADO' THEN 'CANCELADO'
+            WHEN UPPER(COALESCE(payment_status,'')) = 'PAGO' THEN
+              CASE
+                WHEN TRIM(COALESCE(email,'')) <> ''
+                 AND TRIM(COALESCE(phone,'')) <> ''
+                 AND TRIM(COALESCE(birth_date,'')) <> ''
+                 AND TRIM(COALESCE(sex,'')) <> ''
+                 AND TRIM(COALESCE(state,'')) <> ''
+                 AND TRIM(COALESCE(city,'')) <> ''
+                THEN 'CONFIRMADO'
+                ELSE 'PENDENTE'
+              END
             ELSE registration_status
           END,
           checkout_url = CASE WHEN ? = 1 THEN NULL ELSE checkout_url END,
