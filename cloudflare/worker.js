@@ -1888,21 +1888,23 @@ async function cadastrarInscricaoD1(request, env) {
 
     const numeroPlacaBase = Number(placaAlocada.last_plate_number);
 
-    // Considera apenas a parte numérica antes do hífen.
-    const maximo = await env.DB.prepare(`
-      SELECT MAX(
-        CAST(
-          CASE
-            WHEN instr(registration_number, '-') > 0
-            THEN substr(registration_number, 1, instr(registration_number, '-') - 1)
-            ELSE registration_number
-          END AS INTEGER
-        )
-      ) AS maior
-      FROM registrations
+    // Reserva atomicamente o próximo número global. A tabela é criada e
+    // inicializada pela migration de registration_sequences.
+    const sequencia = await env.DB.prepare(`
+      UPDATE registration_sequences
+      SET last_number = last_number + 1
+      WHERE id = 'global'
+      RETURNING last_number
     `).first();
 
-    const numeroBase = Number(maximo?.maior || 0) + 1;
+    if (!sequencia) {
+      throw new Error("Sequência global de inscrições não encontrada. Aplique a migration de registration_sequences antes de habilitar novos cadastros.");
+    }
+
+    const numeroBase = Number(sequencia.last_number);
+    if (!Number.isSafeInteger(numeroBase) || numeroBase < 1) {
+      throw new Error("A sequência global retornou um número de inscrição inválido.");
+    }
     const pagamento = cortesia ? "PAGO" : "PENDENTE";
     const status = cortesia ? "CONFIRMADO" : "PENDENTE";
     const observacao = cortesia
@@ -2111,10 +2113,17 @@ async function cadastrarInscricaoD1(request, env) {
       error?.message || String(error)
     );
 
+    const mensagemErro = error?.message || String(error);
+    if (/UNIQUE constraint failed:\s*registrations\.event_id\s*,\s*registrations\.cpf_normalized/i.test(mensagemErro)) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Um dos CPFs informados já possui inscrição neste evento."
+      }, 409);
+    }
+
     return resposta({
       sucesso: false,
-      mensagem: error?.message ||
-        "Não foi possível cadastrar a inscrição."
+      mensagem: mensagemErro || "Não foi possível cadastrar a inscrição."
     }, 500);
   }
 }
