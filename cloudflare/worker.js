@@ -4628,7 +4628,9 @@ async function responderAssistentePublico(request, env) {
         data: eventoAtivo.event_date || null,
         aberturaInscricoes: eventoAtivo.start_date || null,
         encerramentoInscricoes: eventoAtivo.registration_end_date || null,
+        inscricoesAbertas: obterPeriodoInscricoes(eventoAtivo).aberto,
         mapaGeral: eventoAtivo.maps_url || null,
+        grupoWhatsapp: eventoAtivo.whatsapp_group_url || null,
         loteAtual: loteAtual?.name || null
       },
       categorias: categoriasContexto,
