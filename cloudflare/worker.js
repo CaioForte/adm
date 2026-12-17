@@ -4579,14 +4579,48 @@ async function responderAssistentePublico(request, env) {
     ).bind(evento).first();
     if (!eventoAtivo) return resposta({ sucesso: false, mensagem: "Evento não encontrado ou inativo." }, 404);
 
-    const [categoriasResult, percursosResult] = await Promise.all([
+    const partesHoje = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Fortaleza", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(new Date());
+    const hojeFortaleza = `${partesHoje.find(p => p.type === "year").value}-${partesHoje.find(p => p.type === "month").value}-${partesHoje.find(p => p.type === "day").value}`;
+    const [categoriasResult, percursosResult, loteAtual] = await Promise.all([
       env.DB.prepare(
-        "SELECT c.name, c.max_age, c.is_local, c.participation_type, c.composition, c.required_documents, r.name AS route_name, r.distance_km AS route_distance_km FROM categories c LEFT JOIN routes r ON r.id = c.route_id AND r.event_id = c.event_id WHERE c.event_id = ? AND c.active = 1 ORDER BY c.name"
+        "SELECT c.id, c.name, c.max_age, c.is_local, c.participation_type, c.composition, c.required_documents, c.route_id, r.name AS route_name, r.distance_km AS route_distance_km FROM categories c LEFT JOIN routes r ON r.id = c.route_id AND r.event_id = c.event_id AND r.active = 1 WHERE c.event_id = ? AND c.active = 1 ORDER BY c.name"
       ).bind(evento).all(),
       env.DB.prepare(
         "SELECT name, distance_km, elevation_m, description FROM routes WHERE event_id = ? AND active = 1 ORDER BY sort_order, name"
-      ).bind(evento).all()
+      ).bind(evento).all(),
+      env.DB.prepare(
+        "SELECT id, name, general_amount_cents, local_amount_cents, double_amount_cents FROM batches WHERE event_id = ? AND active = 1 AND date(start_date) <= date(?) AND date(end_date) >= date(?) ORDER BY date(start_date) DESC, created_at DESC LIMIT 1"
+      ).bind(evento, hojeFortaleza, hojeFortaleza).first()
     ]);
+
+    const categoriasContexto = await Promise.all((categoriasResult.results || []).map(async c => {
+      let tabelaPreco = loteAtual;
+      if (loteAtual && c.route_id) {
+        tabelaPreco = await env.DB.prepare(
+          "SELECT general_amount_cents, local_amount_cents, double_amount_cents FROM batch_route_prices WHERE batch_id = ? AND route_id = ? AND event_id = ? LIMIT 1"
+        ).bind(loteAtual.id, c.route_id, evento).first();
+      }
+      const dupla = String(c.participation_type || "INDIVIDUAL") === "DUPLA";
+      const local = Number(c.is_local) === 1;
+      const valorCentavos = dupla
+        ? Number(tabelaPreco?.double_amount_cents ?? tabelaPreco?.general_amount_cents ?? 0)
+        : (local
+          ? Number(tabelaPreco?.local_amount_cents ?? tabelaPreco?.general_amount_cents ?? 0)
+          : Number(tabelaPreco?.general_amount_cents ?? 0));
+      return {
+        nome: c.name,
+        idadeMaxima: c.max_age,
+        categoriaLocal: local,
+        tipoParticipacao: c.participation_type,
+        composicao: c.composition,
+        documentosExigidos: c.required_documents,
+        percurso: c.route_name || null,
+        distanciaKm: c.route_distance_km == null ? null : Number(c.route_distance_km),
+        precoAtual: valorCentavos > 0 ? valorCentavos / 100 : null
+      };
+    }));
 
     const contextoEvento = {
       evento: {
@@ -4594,18 +4628,10 @@ async function responderAssistentePublico(request, env) {
         data: eventoAtivo.event_date || null,
         aberturaInscricoes: eventoAtivo.start_date || null,
         encerramentoInscricoes: eventoAtivo.registration_end_date || null,
-        mapaGeral: eventoAtivo.maps_url || null
+        mapaGeral: eventoAtivo.maps_url || null,
+        loteAtual: loteAtual?.name || null
       },
-      categorias: (categoriasResult.results || []).map(c => ({
-        nome: c.name,
-        idadeMaxima: c.max_age,
-        categoriaLocal: Boolean(c.is_local),
-        tipoParticipacao: c.participation_type,
-        composicao: c.composition,
-        documentosExigidos: c.required_documents,
-        percurso: c.route_name || null,
-        distanciaKm: c.route_distance_km == null ? null : Number(c.route_distance_km)
-      })),
+      categorias: categoriasContexto,
       percursos: (percursosResult.results || []).map(r => ({
         nome: r.name,
         distanciaKm: r.distance_km == null ? null : Number(r.distance_km),
