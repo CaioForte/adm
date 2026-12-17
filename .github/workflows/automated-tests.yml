@@ -39,3 +39,7 @@ jobs:
           test -f dist/js/main-v62.js
           test -f dist/js/checklist.js
           test -f dist/assets/favicon.png
+          test -f dist/_headers
+          grep -q 'X-Content-Type-Options: nosniff' dist/_headers
+          grep -q 'X-Frame-Options: DENY' dist/_headers
+          grep -q 'Content-Security-Policy:' dist/_headers
