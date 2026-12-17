@@ -3447,7 +3447,8 @@ async function alterarPagamentoInscricaoD1(env, body) {
   if(!["PENDENTE","PAGO","CANCELADO"].includes(pagamento)) return resposta({sucesso:false,mensagem:"Status de pagamento inválido."},400);
 
   const inscricao=await env.DB.prepare(`
-    SELECT id,registration_number,order_nsu,checkout_url,payment_status,pair_id,amount_cents
+    SELECT id,registration_number,order_nsu,checkout_url,payment_status,pair_id,amount_cents,
+           email,birth_date,sex,phone,state,city
     FROM registrations
     WHERE event_id=? AND (registration_number=? OR id=?)
     LIMIT 1
