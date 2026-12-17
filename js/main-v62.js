@@ -6535,7 +6535,8 @@ async function abrirAlteracaoPagamento() {
       atualizarCardsPagamentos(inscricoes);
       renderPagamentos();
       await carregarDashboard();
-    }
+    },
+    id
   );
   } catch (e) {
     console.error('Erro ao abrir alteração de pagamento:', e);
@@ -7427,7 +7428,7 @@ async function enviarComprovantePeloPagamento_(file, id, overlay) {
     throw new Error('Sessão expirada.');
   }
 
-  if (!file) throw new Error('Arquivo não informado.');
+  if (!file) throw new Error('Selecione um comprovante antes de continuar.');
   if (file.size > 5 * 1024 * 1024) {
     throw new Error('Arquivo muito grande. Envie um arquivo de até 5 MB.');
   }
@@ -7444,6 +7445,7 @@ async function enviarComprovantePeloPagamento_(file, id, overlay) {
     uploadBtn.style.pointerEvents = 'none';
   }
 
+  let enviado = false;
   try {
     const base64 = await bytesToBase64(file);
     const uploadResponse = await fetch(`${WORKER_API_URL}/admin/registration-file`, {
@@ -7456,7 +7458,8 @@ async function enviarComprovantePeloPagamento_(file, id, overlay) {
         id,
         fileName: file.name,
         mimeType: file.type || 'application/octet-stream',
-        fileBase64: base64
+        fileBase64: base64,
+        tipoDocumento: 'COMPROVANTE_PAGAMENTO'
       })
     });
     const uploadResult = await uploadResponse.json();
@@ -7464,25 +7467,12 @@ async function enviarComprovantePeloPagamento_(file, id, overlay) {
       throw new Error(uploadResult.mensagem || 'Não foi possível enviar o comprovante.');
     }
 
-    // O comprovante é anexado sem alterar o status do pagamento.
-
-    const refreshed = await apiGet('inscricao', {
-      evento: EVENTO_ATUAL, token: s.token, id });
-    inscricaoAtual = refreshed;
-    preencherDetalhes(refreshed);
-
-    notificar('success', 'COMPROVANTE ENVIADO', 'Arquivo anexado à inscrição. O status do pagamento não foi alterado.');
-
-    await carregarInscricoes();
-    if (typeof atualizarCardsPagamentos === 'function') atualizarCardsPagamentos(inscricoes);
-    if (typeof renderPagamentos === 'function') renderPagamentos();
-    await carregarDashboard();
-
-    overlay?.remove();
-    document.body.classList.remove('modal-open');
+    enviado = true;
+    if (uploadBtn) uploadBtn.textContent = '✓ COMPROVANTE ENVIADO';
+    return uploadResult.dados || { enviado: true };
   } finally {
     if (uploadBtn) {
-      uploadBtn.textContent = oldText;
+      if (!enviado) uploadBtn.textContent = oldText;
       uploadBtn.style.pointerEvents = '';
     }
   }
@@ -7492,7 +7482,7 @@ async function enviarComprovantePeloPagamento_(file, id, overlay) {
    SELETOR DE STATUS
    ===================================================== */
 
-function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar) {
+function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar, idInscricao = idAtual) {
   const antigo = document.getElementById("statusChoiceModal");
   if (antigo) antigo.remove();
 
@@ -7561,9 +7551,19 @@ function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar) {
   const uploadInput = uploadLabel?.querySelector('input');
   const methodBox = overlay.querySelector('.payment-method-box');
   const methodSelect = overlay.querySelector('.payment-method-select');
+  const proofBox = overlay.querySelector('.payment-proof-box');
+  let comprovanteEnviado = false;
+  let enviandoComprovante = false;
   const atualizarFormaPagamento = () => {
     const pago = isPagamento && String(selecionado).toLowerCase() === 'pago';
     if (methodBox) methodBox.style.display = pago ? 'block' : 'none';
+    if (proofBox) proofBox.style.display = pago ? 'flex' : 'none';
+    if (confirmBtn) {
+      confirmBtn.disabled = pago && (!comprovanteEnviado || enviandoComprovante);
+      confirmBtn.title = pago && !comprovanteEnviado
+        ? 'Envie o comprovante para habilitar a confirmação.'
+        : '';
+    }
   };
 
   overlay.querySelectorAll('.choice-option').forEach(btn => {
@@ -7589,11 +7589,19 @@ function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar) {
   uploadInput?.addEventListener('change', async () => {
     const file = uploadInput.files?.[0];
     if (!file) return;
+    enviandoComprovante = true;
+    atualizarFormaPagamento();
     try {
-      await enviarComprovantePeloPagamento_(file, idAtual, overlay);
+      await enviarComprovantePeloPagamento_(file, idInscricao || idAtual, overlay);
+      comprovanteEnviado = true;
+      if (uploadLabel) uploadLabel.textContent = '✓ COMPROVANTE ENVIADO';
+      notificar('success', 'COMPROVANTE ENVIADO', 'Agora clique em Confirmar para registrar o pagamento.');
     } catch (e) {
       notificar('error', 'ERRO NO COMPROVANTE', e.message || 'Não foi possível enviar o comprovante.');
       uploadInput.value = '';
+    } finally {
+      enviandoComprovante = false;
+      atualizarFormaPagamento();
     }
   });
 
@@ -7601,6 +7609,10 @@ function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar) {
     if (!selecionado) return;
 
     const formaPagamento = methodSelect?.value || '';
+    if (isPagamento && String(selecionado).toLowerCase() === 'pago' && !comprovanteEnviado) {
+      notificar('warning', 'COMPROVANTE OBRIGATÓRIO', 'Envie o comprovante antes de confirmar o pagamento.');
+      return;
+    }
     if (isPagamento && String(selecionado).toLowerCase() === 'pago' && !formaPagamento) {
       notificar('warning', 'FORMA DE PAGAMENTO NECESSÁRIA', 'Selecione como o pagamento foi recebido.');
       return;
@@ -7614,6 +7626,8 @@ function abrirSeletorStatus_(titulo, atual, opcoes, onConfirmar) {
     } catch (e) {
       confirmBtn.disabled = false;
       confirmBtn.textContent = "CONFIRMAR";
+      notificar('error', 'ERRO AO ATUALIZAR PAGAMENTO', e.message || 'Não foi possível atualizar o pagamento.');
+      atualizarFormaPagamento();
     }
   };
 }
@@ -7725,7 +7739,8 @@ async function alterarPagamentoDireto(id) {
         notificar("error", "ERRO NO PAGAMENTO", e.message || "Não foi possível alterar o pagamento.");
         throw e;
       }
-    }
+    },
+    id
   );
 }
 
