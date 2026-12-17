@@ -3469,10 +3469,25 @@ async function alterarPagamentoInscricaoD1(env, body) {
       return resposta({sucesso:false,mensagem:"Esta inscrição já está marcada como paga."},409);
     }
 
-    // Não misturar recebimento administrativo com um checkout online ainda associado.
-    if(String(inscricao.order_nsu||"").trim()||String(inscricao.checkout_url||"").trim()){
-      return resposta({sucesso:false,mensagem:"Esta inscrição possui um checkout InfinitePay associado. Antes de registrar um recebimento administrativo, cancele ou desvincule o checkout para evitar cobrança duplicada."},409);
-    }
+    // O desvinculamento do checkout ocorre exclusivamente neste fluxo de
+    // recebimento administrativo. A referência anterior é preservada em auditoria.
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS registration_manual_payment_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT NOT NULL,
+        registration_id TEXT NOT NULL,
+        registration_number TEXT,
+        previous_order_nsu TEXT,
+        previous_checkout_url TEXT,
+        payment_method TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `).run();
+
+    const checkoutAnterior = {
+      orderNsu: String(inscricao.order_nsu || "").trim(),
+      checkoutUrl: String(inscricao.checkout_url || "").trim()
+    };
 
     const atualizado=await env.DB.prepare(`
       UPDATE registrations
@@ -3483,13 +3498,27 @@ async function alterarPagamentoInscricaoD1(env, body) {
               AND phone IS NOT NULL AND state IS NOT NULL AND city IS NOT NULL
             THEN 'CONFIRMADO' ELSE 'PENDENTE' END,
           payment_method=?, payment_date=CURRENT_TIMESTAMP,
-          transaction_nsu=NULL, updated_at=CURRENT_TIMESTAMP
+          transaction_nsu=NULL,
+          order_nsu=NULL, checkout_url=NULL,
+          updated_at=CURRENT_TIMESTAMP
       WHERE id=? AND event_id=? AND UPPER(COALESCE(payment_status,''))<>'PAGO'
-        AND COALESCE(order_nsu,'')='' AND COALESCE(checkout_url,'')=''
-    `).bind(forma+" (administrativo)",inscricao.id,evento).run();
+        AND COALESCE(order_nsu,'')=? AND COALESCE(checkout_url,'')=?
+    `).bind(forma+" (administrativo)",inscricao.id,evento,checkoutAnterior.orderNsu,checkoutAnterior.checkoutUrl).run();
 
     if(Number(atualizado?.meta?.changes||0)!==1){
       return resposta({sucesso:false,mensagem:"Não foi possível registrar o pagamento. A inscrição pode ter sido atualizada por outra operação; atualize os dados e tente novamente."},409);
+    }
+
+    if (checkoutAnterior.orderNsu || checkoutAnterior.checkoutUrl) {
+      try {
+        await env.DB.prepare(`
+          INSERT INTO registration_manual_payment_audit
+            (event_id,registration_id,registration_number,previous_order_nsu,previous_checkout_url,payment_method)
+          VALUES (?,?,?,?,?,?)
+        `).bind(evento,String(inscricao.id),String(inscricao.registration_number||""),checkoutAnterior.orderNsu||null,checkoutAnterior.checkoutUrl||null,forma+" (administrativo)").run();
+      } catch (auditError) {
+        console.error("FALHA AO AUDITAR DESVINCULAMENTO DE CHECKOUT:",auditError?.message||String(auditError));
+      }
     }
 
     // No pagamento integral de uma dupla, o atleta com valor zero é coberto
