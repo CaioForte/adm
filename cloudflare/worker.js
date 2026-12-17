@@ -5,6 +5,8 @@ const ALLOWED_ORIGINS = new Set([
   "https://adm.itaitingamtbrace.workers.dev"
 ]);
 
+const PRIVACY_POLICY_VERSION = "2026-12-17-v1";
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -1532,6 +1534,10 @@ async function cadastrarInscricaoD1(request, env) {
   const isPublic = new URL(request.url).pathname === "/public/registrations";
   const admin = isPublic ? null : await validarSessao(body.token, env);
 
+  if (isPublic && (body.privacyPolicyAccepted !== true || body.privacyPolicyVersion !== PRIVACY_POLICY_VERSION)) {
+    return resposta({ sucesso: false, mensagem: "Leia a Política de Privacidade e confirme sua ciência para continuar." }, 400);
+  }
+
   if (!isPublic && !admin) {
     return resposta({
       sucesso: false,
@@ -2029,6 +2035,15 @@ async function cadastrarInscricaoD1(request, env) {
       ).run();
 
       idsCriados.push(id);
+
+      // O aceite de ciência é individual: no cadastro inicial da dupla, somente o Atleta 1 confirma.
+      if (isPublic && atleta.indice === 1) {
+        await env.DB.prepare(`
+          INSERT OR IGNORE INTO registration_privacy_acknowledgements
+            (id,registration_id,event_id,policy_version,source)
+          VALUES (?,?,?,?,?)
+        `).bind(`PRIV-${crypto.randomUUID().toUpperCase()}`,id,evento,PRIVACY_POLICY_VERSION,"INSCRICAO_INICIAL").run();
+      }
 
       const arquivos = [];
 
@@ -4332,6 +4347,7 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
     const registro=await env.DB.prepare("SELECT * FROM registrations WHERE event_id=? AND cpf_normalized=? AND pair_id IS NOT NULL LIMIT 1").bind(evento,cpf).first();
     if(!registro)return resposta({sucesso:false,mensagem:"Não encontramos cadastro de dupla pendente para este CPF."},404);
     if(String(registro.registration_number||"").endsWith("-1"))return resposta({sucesso:false,mensagem:"Consulte usando o CPF do Atleta 2 para completar os dados dele."},400);
+    if(body.privacyPolicyAccepted!==true||body.privacyPolicyVersion!==PRIVACY_POLICY_VERSION)return resposta({sucesso:false,mensagem:"Leia a Política de Privacidade e confirme sua ciência para concluir seu cadastro."},400);
     if(registro.email&&registro.birth_date&&registro.sex&&registro.phone&&registro.state&&registro.city)return resposta({sucesso:false,mensagem:"O cadastro deste atleta já foi concluído."},409);
     const nome=String(a.nome||registro.name||"").trim(),email=String(a.email||"").trim(),telefone=String(a.telefone||a.phone||"").trim();
     const nascimento=String(a.dataNascimento||a.birth_date||"").trim(),sr=String(a.sexo||a.sex||"").trim().toUpperCase();
@@ -4392,6 +4408,11 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
     const pagamentoDividido=Number(registro.amount_cents||0)>0&&Number(parceiro?.amount_cents||0)>0;
     const pago=String(registro.payment_status||"").toUpperCase()==="PAGO"||(!pagamentoDividido&&String(parceiro?.payment_status||"").toUpperCase()==="PAGO");
     await env.DB.prepare("UPDATE registrations SET name=?,email=?,phone=?,birth_date=?,sex=?,state=?,city=?,pcd=?,team=?,payment_status=CASE WHEN ?=1 THEN 'PAGO' ELSE payment_status END,registration_status=CASE WHEN ?=1 THEN 'CONFIRMADO' ELSE 'PENDENTE' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND pair_id=?").bind(nome,email,telefone,nascimento,sexo,estado,cidade,pcd,equipe||null,pago?1:0,pago?1:0,registro.id,evento,registro.pair_id).run();
+    await env.DB.prepare(`
+      INSERT OR IGNORE INTO registration_privacy_acknowledgements
+        (id,registration_id,event_id,policy_version,source)
+      VALUES (?,?,?,?,?)
+    `).bind(`PRIV-${crypto.randomUUID().toUpperCase()}`,registro.id,evento,PRIVACY_POLICY_VERSION,"CONCLUSAO_ATLETA_DUPLA").run();
 
     // No pagamento dividido, o Atleta 2 recebe seu próprio checkout após concluir o cadastro.
     // O link e o order_nsu ficam gravados no registro do próprio atleta.
