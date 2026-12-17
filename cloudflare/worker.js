@@ -1827,8 +1827,8 @@ async function cadastrarInscricaoD1(request, env) {
 
     for (const doc of atleta.documentos) {
       const tipo = String(doc.tipo || "").trim().toUpperCase();
-      const mime = String(doc.mimeType || "").toLowerCase();
-      const base64 = String(doc.arquivoBase64 || "");
+      const mime = String(doc.mimeType || "").trim().toLowerCase();
+      const base64 = String(doc.arquivoBase64 || "").replace(/\\s/g, "");
 
       if (!obrigatorios.includes(tipo)) {
         return resposta({
@@ -1837,10 +1837,66 @@ async function cadastrarInscricaoD1(request, env) {
         }, 400);
       }
 
-      if (!permitidos.has(mime) || base64.length > 7 * 1024 * 1024) {
+      if (!permitidos.has(mime)) {
         return resposta({
           sucesso: false,
-          mensagem: "Os documentos devem ser PDF, JPG, PNG ou WEBP, com até 5 MB cada."
+          mensagem: "Formato não permitido. Envie PDF, JPG, PNG ou WEBP."
+        }, 400);
+      }
+
+      // Rejeita Base64 malformado antes de tentar decodificar.
+      if (!base64 || base64.length > 7 * 1024 * 1024 ||
+          !/^[A-Za-z0-9+/]*={0,2}$/.test(base64) ||
+          base64.length % 4 === 1) {
+        return resposta({
+          sucesso: false,
+          mensagem: "Arquivo vazio ou inválido. Envie novamente o documento."
+        }, 400);
+      }
+
+      let bytes;
+      try {
+        const binario = atob(base64);
+        bytes = new Uint8Array(binario.length);
+        for (let i = 0; i < binario.length; i++) {
+          bytes[i] = binario.charCodeAt(i);
+        }
+      } catch (_) {
+        return resposta({
+          sucesso: false,
+          mensagem: "Arquivo inválido ou corrompido. Envie novamente o documento."
+        }, 400);
+      }
+
+      if (!bytes.length || bytes.length > 5 * 1024 * 1024) {
+        return resposta({
+          sucesso: false,
+          mensagem: "Cada documento deve ter no máximo 5 MB."
+        }, 400);
+      }
+
+      const comecaCom = (assinatura) =>
+        assinatura.every((valor, indice) => bytes[indice] === valor);
+
+      let assinaturaValida = false;
+      if (mime === "application/pdf") {
+        assinaturaValida = comecaCom([0x25, 0x50, 0x44, 0x46, 0x2D]); // %PDF-
+      } else if (mime === "image/jpeg") {
+        assinaturaValida = comecaCom([0xFF, 0xD8, 0xFF]);
+      } else if (mime === "image/png") {
+        assinaturaValida = comecaCom([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+      } else if (mime === "image/webp") {
+        assinaturaValida =
+          bytes.length >= 12 &&
+          comecaCom([0x52, 0x49, 0x46, 0x46]) && // RIFF
+          bytes[8] === 0x57 && bytes[9] === 0x45 &&
+          bytes[10] === 0x42 && bytes[11] === 0x50; // WEBP
+      }
+
+      if (!assinaturaValida) {
+        return resposta({
+          sucesso: false,
+          mensagem: "O conteúdo do arquivo não corresponde ao formato informado."
         }, 400);
       }
     }
