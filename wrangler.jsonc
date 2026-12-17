@@ -1,0 +1,7 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "adm",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-17",
+  "previews": {}
+}
