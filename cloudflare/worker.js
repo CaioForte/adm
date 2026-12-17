@@ -2195,7 +2195,7 @@ async function cadastrarInscricaoD1(request, env) {
 
 
 async function criarCheckoutInfinitePayWorker(env, dados) {
-  const handle = env.INFINITEPAY_HANDLE || "caioforte";
+  const handle = env.INFINITEPAY_HANDLE || "itaitingamtbrace";
   const apiKey = String(env.INFINITEPAY_API_KEY || "").trim();
   if (dados.validUntil && !apiKey) {
     throw new Error("Configure a API Key da InfinitePay no segredo INFINITEPAY_API_KEY do Worker para que o link expire no encerramento das inscrições.");
@@ -2651,7 +2651,7 @@ async function processarRetornoPagamentoPublico(request, env) {
     ).bind(ref, evento, orderNsu).first();
     if (!item) return resposta({ sucesso: false, mensagem: "Checkout não corresponde à inscrição informada." }, 404);
 
-    const handle = env.INFINITEPAY_HANDLE || "caioforte";
+    const handle = env.INFINITEPAY_HANDLE || "itaitingamtbrace";
     const confirmacao = await fetch("https://api.checkout.infinitepay.io/payment_check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2724,7 +2724,7 @@ async function processarWebhookInfinitePayWorker(request, env) {
   if (!item) return resposta({ sucesso: false, mensagem: "Pedido não localizado." }, 404);
 
   // O webhook não possui assinatura: confirme a transação diretamente na InfinitePay.
-  const handle = env.INFINITEPAY_HANDLE || "caioforte";
+  const handle = env.INFINITEPAY_HANDLE || "itaitingamtbrace";
   let verificacao;
   try {
     const confirmacao = await fetch("https://api.checkout.infinitepay.io/payment_check", {
