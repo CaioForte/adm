@@ -1828,7 +1828,7 @@ async function cadastrarInscricaoD1(request, env) {
     for (const doc of atleta.documentos) {
       const tipo = String(doc.tipo || "").trim().toUpperCase();
       const mime = String(doc.mimeType || "").trim().toLowerCase();
-      const base64 = String(doc.arquivoBase64 || "").replace(/\\s/g, "");
+      const base64 = String(doc.arquivoBase64 || "").replace(/\s/g, "");
 
       if (!obrigatorios.includes(tipo)) {
         return resposta({
