@@ -6899,95 +6899,9 @@ if (observacaoPagamento) {
 }
 
 
-const areaComprovante =
-  document.getElementById(
-    "detailExpensePaymentReceipt"
-  );
-document
-  .getElementById(
-    "detailExpensePaymentReceipt"
-  )
-  ?.addEventListener(
-    "click",
-    e => {
+const areaComprovante = document.getElementById("detailExpensePaymentReceipt");
+if (areaComprovante) areaComprovante.textContent = "-";
 
-      const botao =
-        e.target.closest(
-          "[data-expense-file]"
-        );
-
-      if (!botao) {
-        return;
-      }
-
-
-      const session =
-        getSession();
-
-      if (!session?.token) {
-
-        notificar(
-          "warning",
-          "SESSÃO EXPIRADA",
-          "Faça login novamente."
-        );
-
-        return;
-      }
-
-
-      const params =
-        new URLSearchParams({
-          action:
-            "arquivoDespesa",
-
-          token:
-            session.token,
-
-          numero:
-            botao.dataset.expenseNumber,
-
-          evento:
-            EVENTO_ATUAL,
-
-          fileId:
-            botao.dataset.expenseFile
-        });
-
-
-      const iframe =
-        document.createElement(
-          "iframe"
-        );
-
-      iframe.style.display =
-        "none";
-
-      iframe.src =
-        `${API_URL}?${params}`;
-
-      document.body.appendChild(
-        iframe
-      );
-
-
-      setTimeout(
-        () => {
-          iframe.remove();
-        },
-        10000
-      );
-
-    }
-  );
-  
-if (areaComprovante) {
-
-  areaComprovante.innerHTML =
-    `<span style="color:#888;">-</span>`;
-
-}
-  
     /* =====================================================
      CARREGAR ANEXOS DA DESPESA
      ===================================================== */
@@ -7056,7 +6970,7 @@ if (areaComprovante) {
                 <small style="display:block;">${detalhe}</small>
                 <small style="display:block;">${esc(anexo.nome || "Arquivo")}</small>
               </div>
-              ${fileId ? `<button type="button" class="secondary small" data-expense-file="${esc(fileId)}" data-expense-event="${esc(EVENTO_ATUAL)}" data-expense-number="${esc(despesa.numero)}" style="display:inline-flex;align-items:center;">VER ANEXO</button>` : `<small style="color:#c66;">Identificador do arquivo indisponível</small>`}
+              ${fileId ? `<button type="button" class="secondary small" data-expense-file="${esc(fileId)}" data-expense-event="${esc(EVENTO_ATUAL)}" data-expense-number="${esc(Number(despesa.numero || despesa.expense_number || 0))}" style="display:inline-flex;align-items:center;">VER ANEXO</button>` : `<small style="color:#c66;">Identificador do arquivo indisponível</small>`}
             </div>`;
         }).join("");
       }
@@ -7179,6 +7093,11 @@ async function visualizarComprovanteDespesa_(botao) {
 document.getElementById("detailExpenseAttachments")?.addEventListener("click", event => {
   const botao = event.target.closest("[data-expense-file]");
   if (!botao) return;
+  const numero = Number(botao.dataset.expenseNumber || 0);
+  if (!Number.isSafeInteger(numero) || numero < 1) {
+    notificar("warning", "DESPESA INVÁLIDA", "O número desta despesa não foi identificado. Feche os detalhes e abra novamente.");
+    return;
+  }
   visualizarComprovanteDespesa_(botao);
 });
 
