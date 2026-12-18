@@ -5288,6 +5288,7 @@ function uploadAnexoInscricaoViaWorker_(body) {
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const bytes = Utilities.base64Decode(base64);
   validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
   const folder = obterPastaInscricaoWorker_(evento, numero, true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const cpf = String(body.cpf || "").replace(/\D/g, "");
@@ -5368,6 +5369,7 @@ function uploadArquivo_(
   }
   const bytes = Utilities.base64Decode(base64);
   validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
 
   const evento = String(body.evento || "").trim().toUpperCase();
   if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) {
@@ -6648,6 +6650,23 @@ function alterarConfiguracao_(
 /* =====================================================
    EXTENSÃO
    ===================================================== */
+
+function validarExtensaoMimeArquivo_(nome, mimeType) {
+  const match = String(nome || "").trim().match(/\.([a-z0-9]+)$/i);
+  if (!match) return true;
+  const extensao = match[1].toLowerCase();
+  const permitidas = {
+    "application/pdf":["pdf"],
+    "image/jpeg":["jpg","jpeg"],
+    "image/png":["png"],
+    "image/webp":["webp"]
+  };
+  const mime = String(mimeType || "").trim().toLowerCase();
+  if (!permitidas[mime] || permitidas[mime].indexOf(extensao) === -1) {
+    throw new Error("A extensão do arquivo não corresponde ao tipo de conteúdo informado.");
+  }
+  return true;
+}
 
 function validarAssinaturaArquivo_(bytes, mimeType) {
   const mime = String(mimeType || "").trim().toLowerCase();
