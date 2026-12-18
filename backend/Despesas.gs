@@ -2003,3 +2003,28 @@ function obterAnexoDespesaWorker_(body) {
   const blob = arquivo.getBlob(), bytes = blob.getBytes();
   return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
 }
+
+/* =====================================================
+   VERIFICAR ANEXOS ANTES DE EXCLUIR DESPESA
+   Não remove arquivos. Apenas informa se a pasta contém
+   documentos para que o Worker bloqueie a exclusão.
+   ===================================================== */
+function verificarAnexosDespesaWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const numero = Number(body.numero || 0);
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !Number.isSafeInteger(numero) || numero < 1) {
+    throw new Error("Evento ou número da despesa inválido.");
+  }
+  const pasta = obterPastaEventoModuloRegistro_(
+    evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false
+  );
+  if (!pasta) return { possuiAnexos: false, quantidade: 0 };
+  const arquivos = pasta.getFiles();
+  let quantidade = 0;
+  while (arquivos.hasNext()) {
+    const arquivo = arquivos.next();
+    if (arquivo && !arquivo.isTrashed()) quantidade++;
+  }
+  return { possuiAnexos: quantidade > 0, quantidade };
+}
+
