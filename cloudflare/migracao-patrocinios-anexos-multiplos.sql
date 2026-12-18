@@ -1,6 +1,30 @@
 -- Execute uma única vez no D1 de cada ambiente.
--- Permite vários anexos independentes por recebimento de patrocínio.
+-- Numera recebimentos por evento e permite vários anexos por lançamento.
 PRAGMA foreign_keys = ON;
+
+ALTER TABLE sponsorship_receipts ADD COLUMN receipt_number INTEGER;
+
+WITH ordenados AS (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY created_at, id) AS numero
+  FROM sponsorship_receipts
+)
+UPDATE sponsorship_receipts
+SET receipt_number = (SELECT numero FROM ordenados WHERE ordenados.id = sponsorship_receipts.id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sponsorship_receipts_event_number
+  ON sponsorship_receipts(event_id, receipt_number);
+
+CREATE TABLE IF NOT EXISTS sponsorship_receipt_counters (
+  event_id TEXT PRIMARY KEY,
+  last_number INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+);
+
+INSERT INTO sponsorship_receipt_counters (event_id,last_number)
+SELECT event_id, COALESCE(MAX(receipt_number),0)
+FROM sponsorship_receipts
+GROUP BY event_id
+ON CONFLICT(event_id) DO UPDATE SET last_number=MAX(last_number,excluded.last_number);
 
 CREATE TABLE IF NOT EXISTS sponsorship_receipt_attachments (
   attachment_id TEXT PRIMARY KEY,
