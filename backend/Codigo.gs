@@ -5274,9 +5274,9 @@ function excluirRouteGpxWorker_(body) {
   if (!fileId || !evento || !routeId) throw new Error("Evento, percurso e arquivo GPX são obrigatórios.");
   const pasta = obterPastaPercursosWorker_(evento, routeId, false);
   const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
-  if (!arquivo) throw new Error("O arquivo GPX não pertence ao percurso informado.");
-  arquivo.setTrashed(true);
-  return { excluido: true, fileId };
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo GPX não pertence ao percurso informado.");
+  // A remoção do vínculo é permitida, mas a exclusão física no Drive está desativada.
+  return { preservado: true, fileId, mensagem: "Arquivo preservado no Google Drive." };
 }
 
 function uploadAnexoInscricaoViaWorker_(body) {
@@ -7228,10 +7228,15 @@ function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosOb
     });
 
   } catch (erro) {
-    criados.forEach(function(file) {
-      try { file.setTrashed(true); } catch (e) {}
-    });
-    throw erro;
+    // Preserva arquivos já enviados: falha parcial não deve apagar documentos do Drive.
+    if (criados.length) {
+      Logger.log("UPLOAD PARCIAL DE INSCRIÇÃO. Arquivos preservados no Drive: " +
+        criados.map(function(file) { return file.getId(); }).join(", "));
+    }
+    throw new Error(
+      (erro && erro.message ? erro.message : "Não foi possível concluir o envio dos documentos.") +
+      (criados.length ? " Os arquivos enviados antes da falha foram preservados no Google Drive e precisam de conferência administrativa." : "")
+    );
   }
 }
 
@@ -7608,12 +7613,13 @@ function cadastrarInscricaoPublica_(body) {
         evento
       );
   } catch (erroCheckout) {
-    documentosSalvos.forEach(function(doc) {
-      try {
-        DriveApp.getFileById(doc.id).setTrashed(true);
-      } catch (e) {}
-    });
-    throw erroCheckout;
+    // Não descarta documentos quando o checkout falha; preserva para conferência.
+    Logger.log("CHECKOUT NÃO CRIADO. Documentos de inscrição preservados no Drive: " +
+      documentosSalvos.map(function(doc) { return doc.id; }).join(", "));
+    throw new Error(
+      (erroCheckout && erroCheckout.message ? erroCheckout.message : "Não foi possível criar o checkout.") +
+      " Os documentos enviados foram preservados no Google Drive e precisam de conferência administrativa."
+    );
   }
 
 
@@ -7627,15 +7633,11 @@ function cadastrarInscricaoPublica_(body) {
 
 
   if (!checkoutUrl) {
-
-    documentosSalvos.forEach(function(doc) {
-      try {
-        DriveApp.getFileById(doc.id).setTrashed(true);
-      } catch (e) {}
-    });
-
+    // Preserva os documentos mesmo sem URL de checkout.
+    Logger.log("CHECKOUT SEM URL. Documentos de inscrição preservados no Drive: " +
+      documentosSalvos.map(function(doc) { return doc.id; }).join(", "));
     throw new Error(
-      'A InfinitePay não retornou uma URL de pagamento válida.'
+      'A InfinitePay não retornou uma URL de pagamento válida. Os documentos enviados foram preservados no Google Drive e precisam de conferência administrativa.'
     );
   }
 
