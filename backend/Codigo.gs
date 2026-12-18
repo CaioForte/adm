@@ -5229,6 +5229,8 @@ function listarAnexosInscricaoWorker_(body) {
   const arquivos = [];
   while (files.hasNext()) {
     const file = files.next();
+    // Não ressuscitar no D1 arquivos que foram enviados à lixeira no Drive.
+    if (file.isTrashed()) continue;
     arquivos.push({
       fileId: file.getId(),
       nome: file.getName(),
