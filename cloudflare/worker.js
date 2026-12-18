@@ -23,6 +23,37 @@ const VALOR_INSCRICAO_PADRAO = 80;
 
 
 
+function validarArquivoUploadBase64(base64, mimeType, permitidos) {
+  const mime = String(mimeType || "").trim().toLowerCase();
+  const conteudo = String(base64 || "").trim();
+  if (!Array.isArray(permitidos) || !permitidos.includes(mime)) {
+    return { valido:false, mensagem:"Formato não permitido. Envie um arquivo PDF, JPG, PNG ou WEBP conforme o módulo." };
+  }
+  if (!conteudo || conteudo.length > 7 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(conteudo)) {
+    return { valido:false, mensagem:"Arquivo vazio, inválido ou maior que 5 MB." };
+  }
+  let bytes;
+  try {
+    const binary = atob(conteudo);
+    bytes = new Uint8Array(binary.length);
+    for (let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+  } catch (_) {
+    return { valido:false, mensagem:"O conteúdo do arquivo é inválido." };
+  }
+  if (!bytes.length || bytes.length > 5 * 1024 * 1024) {
+    return { valido:false, mensagem:"O arquivo deve ter no máximo 5 MB." };
+  }
+  const comeca = (assinatura) => assinatura.every((valor,index)=>bytes[index]===valor);
+  const assinaturaValida =
+    mime === "application/pdf" ? comeca([0x25,0x50,0x44,0x46,0x2D]) :
+    mime === "image/jpeg" ? comeca([0xFF,0xD8,0xFF]) :
+    mime === "image/png" ? comeca([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]) :
+    mime === "image/webp" ? comeca([0x52,0x49,0x46,0x46]) && String.fromCharCode(...bytes.slice(8,12)) === "WEBP" :
+    false;
+  if (!assinaturaValida) return { valido:false, mensagem:"O conteúdo do arquivo não corresponde ao formato informado." };
+  return { valido:true, bytes, mimeType:mime, base64:conteudo };
+}
+
 function resposta(dados, status = 200) {
 
   return new Response(JSON.stringify(dados), {
@@ -3629,12 +3660,9 @@ async function gerenciarDocumentoInscricao(request, env) {
     const base64 = String(body.fileBase64||body.arquivoBase64||"").trim();
     const permitidos = new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
     if (!fileName || fileName.length>180) return resposta({sucesso:false,mensagem:"Nome de arquivo inválido."},400);
-    if (!permitidos.has(mimeType)) return resposta({sucesso:false,mensagem:"Formato não permitido. Envie PDF, JPG, PNG ou WEBP."},400);
-    if (!base64 || base64.length>7*1024*1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return resposta({sucesso:false,mensagem:"Arquivo vazio, inválido ou maior que 5 MB."},400);
-    let bytes;
-    try { const binary=atob(base64); bytes=new Uint8Array(binary.length); for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i); }
-    catch (_) { return resposta({sucesso:false,mensagem:"O conteúdo do arquivo é inválido."},400); }
-    if (!bytes.length || bytes.length>5*1024*1024) return resposta({sucesso:false,mensagem:"O arquivo deve ter no máximo 5 MB."},400);
+    const validacaoArquivo = validarArquivoUploadBase64(base64,mimeType,Array.from(permitidos));
+    if (!validacaoArquivo.valido) return resposta({sucesso:false,mensagem:validacaoArquivo.mensagem},400);
+    const bytes = validacaoArquivo.bytes;
 
     const salvo = await chamarGasArquivoInscricao(env,{
       action:"uploadAnexoInscricaoWorker",evento,numero:inscricao.registration_number,nome:fileName,mimeType,arquivoBase64:base64,
@@ -4206,6 +4234,8 @@ async function uploadAnexoDespesaViaDrive(env, body) {
   }
   const despesa = await env.DB.prepare("SELECT id FROM expenses WHERE event_id=? AND expense_number=? LIMIT 1").bind(evento,numero).first();
   if (!despesa) return resposta({sucesso:false,mensagem:"Despesa não encontrada para este evento."},404);
+  const validacaoArquivo = validarArquivoUploadBase64(body.arquivoBase64,body.mimeType,["application/pdf","image/jpeg","image/png","image/webp"]);
+  if (!validacaoArquivo.valido) return resposta({sucesso:false,mensagem:validacaoArquivo.mensagem},400);
   if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) return resposta({sucesso:false, mensagem:"Integração segura com Google Drive não configurada no Worker."},500);
   const payload = { action:"uploadAnexoDespesaWorker", internalSecret:env.GAS_UPLOAD_SECRET, evento, numero, nome:body.nome, mimeType:body.mimeType, arquivoBase64:body.arquivoBase64 };
   try {
@@ -4369,8 +4399,8 @@ async function uploadAnexoPatrocinioViaDrive(env, body) {
   if (!evento || !recebimentoId || !nome || !arquivoBase64) return resposta({sucesso:false,mensagem:"Informe o evento, o recebimento e o arquivo."},400);
   const recebimento = await env.DB.prepare("SELECT id,receipt_number FROM sponsorship_receipts WHERE id=? AND event_id=? LIMIT 1").bind(recebimentoId,evento).first();
   if (!recebimento) return resposta({sucesso:false,mensagem:"Recebimento não encontrado para este evento."},404);
-  if (!["application/pdf","image/jpeg","image/png"].includes(mimeType)) return resposta({sucesso:false,mensagem:"Formato não permitido. Envie PDF, JPG ou PNG."},400);
-  if (arquivoBase64.length > 7 * 1024 * 1024) return resposta({sucesso:false,mensagem:"Arquivo muito grande. O limite é de 5 MB."},400);
+  const validacaoArquivo = validarArquivoUploadBase64(arquivoBase64,mimeType,["application/pdf","image/jpeg","image/png"]);
+  if (!validacaoArquivo.valido) return resposta({sucesso:false,mensagem:validacaoArquivo.mensagem},400);
   const payload = {action:"uploadAnexoPatrocinioWorker",internalSecret:env.GAS_UPLOAD_SECRET,evento,recebimentoId,numeroRecebimento:Number(recebimento.receipt_number),nome,mimeType,arquivoBase64};
   let arquivoDrive = null;
   try {
