@@ -490,25 +490,25 @@ test("uploads no Drive: timeout ou resposta inválida são tratados como resulta
   const expense = asyncFunctionSource(worker, "uploadAnexoDespesaViaDrive");
   assert.match(expense, /if \(!upstream\.ok \|\| !result\.sucesso\) throw new Error/);
   assert.match(expense, /uploadDriveIndeterminado:true/);
-  assert.match(expense, /conferirPastaAntesDeReenviar:true/);
+  assert.match(expense, /conferirPastaAntesDeReenviar:\s*true/);
   assert.match(expense, /Confira a pasta desta despesa antes de tentar novamente/);
 
   const sponsorship = asyncFunctionSource(worker, "uploadAnexoPatrocinioViaDrive");
   assert.match(sponsorship, /!upstream\.ok \|\| !result\.sucesso \|\| !result\.dados\?\.fileId\) throw new Error/);
   assert.match(sponsorship, /resultado do upload é indeterminado/);
   assert.match(sponsorship, /uploadDriveIndeterminado:true/);
-  assert.match(sponsorship, /conferirPastaAntesDeReenviar:true/);
+  assert.match(sponsorship, /conferirPastaAntesDeReenviar:\s*true/);
 
   const checklist = asyncFunctionSource(worker, "gerenciarExecucaoChecklist");
   assert.match(checklist, /!upstream\.ok \|\| !result\.sucesso \|\| !result\.dados\?\.fileId\) throw new Error/);
   assert.match(checklist, /resultado do upload é indeterminado/);
   assert.match(checklist, /uploadDriveIndeterminado:true/);
-  assert.match(checklist, /conferirPastaAntesDeReenviar:true/);
+  assert.match(checklist, /conferirPastaAntesDeReenviar:\s*true/);
 
   const gpx = asyncFunctionSource(worker, "gerenciarArquivoGpxPercurso");
   assert.match(gpx, /tentativaUploadGpx = true/);
   assert.match(gpx, /uploadDriveIndeterminado/);
-  assert.match(gpx, /conferirPastaAntesDeReenviar:true/);
+  assert.match(gpx, /conferirPastaAntesDeReenviar:\s*true/);
 });
 
 test("inscrições: falha de comunicação durante upload é diferenciada de falha de vínculo com fileId conhecido", () => {
@@ -516,10 +516,10 @@ test("inscrições: falha de comunicação durante upload é diferenciada de fal
   assert.match(publicRegistration, /uploadDriveEmAndamento/);
   assert.match(publicRegistration, /uploadDriveIndeterminado/);
   assert.match(publicRegistration, /arquivosDrivePreservados/);
-  assert.match(publicRegistration, /conferirPastaAntesDeReenviar:true/);
+  assert.match(publicRegistration, /conferirPastaAntesDeReenviar:\s*true/);
 
   const adminRegistration = asyncFunctionSource(worker, "gerenciarDocumentoInscricao");
   assert.match(adminRegistration, /uploadDriveIniciado/);
   assert.match(adminRegistration, /arquivoDrivePreservado/);
-  assert.match(adminRegistration, /conferirPastaAntesDeReenviar:true/);
+  assert.match(adminRegistration, /conferirPastaAntesDeReenviar:\s*true/);
 });
