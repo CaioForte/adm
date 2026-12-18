@@ -66,3 +66,21 @@ test("não altera entradas fornecidas", () => {
   assert.deepEqual(d1, beforeD1);
   assert.deepEqual(drive, beforeDrive);
 });
+
+test("não marca arquivo compartilhado entre dois atletas da mesma dupla como duplicidade", () => {
+  const result = reconcileAttachmentInventory({
+    eventId:"MTB2026",
+    d1Links:[link({duplicateLink:false})],
+    driveFiles:[link()]
+  });
+  assert.equal(result.items[0].status,S.OK);
+});
+
+test("marca duplicidade real identificada dentro do mesmo registro", () => {
+  const result = reconcileAttachmentInventory({
+    eventId:"MTB2026",
+    d1Links:[link({duplicateLink:true})],
+    driveFiles:[link()]
+  });
+  assert.equal(result.items[0].status,S.DUPLICATE_LINK);
+});
