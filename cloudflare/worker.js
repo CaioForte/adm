@@ -4381,7 +4381,7 @@ async function obterArquivoComprovantePatrocinio(request, env) {
     const upstream = await fetch(env.GAS_WEBAPP_URL,{
       method:"POST",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
-      body:JSON.stringify(vinculo.legado ? {action:"getExpenseFileWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId} : {action:"getSponsorshipAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId,evento,recebimentoId:vinculo.id,numeroRecebimento:Number(vinculo.receipt_number)}),
+      body:JSON.stringify(vinculo.legado ? {action:"getLegacySponsorshipAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId,evento} : {action:"getSponsorshipAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId,evento,recebimentoId:vinculo.id,numeroRecebimento:Number(vinculo.receipt_number)}),
       redirect:"follow"
     });
     const raw = await upstream.text();
