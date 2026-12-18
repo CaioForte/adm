@@ -570,5 +570,5 @@ test("consistência dos vínculos: downloads de cada módulo conferem o arquivo 
   const gpx = asyncFunctionSource(worker, "baixarGpxPercurso");
   assert.match(gpx, /r\.id=\? AND r\.event_id=\?/);
   assert.match(gpx, /routeId\}\)/);
-  assert.match(functionSource(despesas, "obterArquivoGpxPercursoWorker_"), /obterPastaEventoModuloRegistro_\(evento,\s*"PERCURSO"/);
+  assert.match(functionSource(despesas, "obterRouteGpxWorker_"), /obterPastaEventoModuloRegistro_\(evento,\s*"PERCURSO"/);
 });
