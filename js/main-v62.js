@@ -4713,7 +4713,6 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
     id: categoriaEditandoId,
     nome: nome,
     idadeMinima: idadeMinima,
-    idadeMinima: idadeMinima,
     idadeMaxima: idadeMaxima,
     documentosObrigatorios: documentosObrigatorios,
     local: categoriaLocal,
@@ -4754,6 +4753,7 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
   {
     token: s.token,
     nome: nome,
+    idadeMinima: idadeMinima,
     idadeMaxima: idadeMaxima,
     documentosObrigatorios: documentosObrigatorios,
     local: categoriaLocal,
