@@ -449,3 +449,38 @@ test("Apps Script: visualização legada não aceita mais token na URL fora do W
   assert.doesNotMatch(listar, /gerarUrlArquivo_\(/);
   assert.match(listar, /const url = ''/);
 });
+
+
+test("remoção e substituição de GPX apenas desvinculam o arquivo anterior", () => {
+  const handler = asyncFunctionSource(worker, "gerenciarArquivoGpxPercurso");
+  assert.match(handler, /GPX desvinculado do percurso\. O arquivo original foi preservado no Google Drive/);
+  assert.match(handler, /UPDATE routes SET gpx_object_key=NULL,gpx_file_name=NULL/);
+  assert.match(handler, /A versão anterior permanece na pasta do percurso/);
+  assert.doesNotMatch(handler, /setTrashed\(|moveTo\(|DriveApp\.getFileById\(/);
+});
+
+test("exclusão de recebimento de patrocínio é bloqueada quando há anexos novos ou legados", () => {
+  const handler = asyncFunctionSource(worker, "gerenciarPatrocinios");
+  const action = handler.slice(handler.indexOf('if (body.action === "excluirPatrocinio")'));
+  assert.match(action, /sponsorship_receipt_attachments WHERE receipt_id=\? AND event_id=\?/);
+  assert.match(action, /proof_file_id/);
+  assert.match(action, /proof_url/);
+  assert.match(action, /quantidadeAnexos > 0/);
+  assert.match(action, /},409\)/);
+});
+
+test("arquivamento de checklist preserva registros e anexos vinculados", () => {
+  const handler = asyncFunctionSource(worker, "gerenciarChecklists");
+  assert.match(handler, /UPDATE checklists SET status=/);
+  assert.match(handler, /status === "archived"/);
+  assert.doesNotMatch(handler, /DELETE FROM checklist_attachments/);
+  assert.doesNotMatch(handler, /DELETE FROM checklist_items/);
+});
+
+test("rotas de anexos não removem fisicamente arquivos do Google Drive", () => {
+  for (const source of [worker, codigo, despesas]) {
+    assert.doesNotMatch(source, /\.setTrashed\s*\(/);
+    assert.doesNotMatch(source, /\.moveTo\s*\(/);
+    assert.doesNotMatch(source, /DriveApp\.getFileById\s*\([^)]*\)\.setTrashed/);
+  }
+});
