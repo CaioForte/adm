@@ -425,7 +425,7 @@ async function apiPost(
     return j.dados;
   }
 
-  if (["criarDespesa", "editarDespesa", "excluirDespesa", "registrarPagamento", "vincularAnexoPagamento", "uploadAnexoDespesa"].includes(action)) {
+  if (["criarDespesa", "editarDespesa", "excluirDespesa", "registrarPagamento", "vincularAnexoPagamento", "uploadAnexoDespesa", "listarAnexosDespesa"].includes(action)) {
     const r = await fetch(`${WORKER_API_URL}/admin/expenses`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -7022,44 +7022,40 @@ if (areaComprovante) {
 
 
   if (areaAnexos) {
-    // Os comprovantes das parcelas são consultados pelo Worker/D1 junto
-    // com a despesa. Não consultar anexosDespesa no Apps Script, pois a
-    // sessão atual é emitida pelo Cloudflare e não é válida no Apps Script.
-    const pagamentosDespesa = Array.isArray(despesa.pagamentos)
-      ? despesa.pagamentos
-      : [];
-
-    const anexosPagamento = pagamentosDespesa.flatMap((pag, indice) =>
-      (Array.isArray(pag.anexos) ? pag.anexos : []).map(anexo => ({
-        ...anexo,
-        parcela: indice + 1,
-        dataParcela: pag.data || ""
-      }))
-    );
-
-    if (!anexosPagamento.length) {
-      areaAnexos.innerHTML = `
-        <span style="color:#78827c;">Nenhum comprovante vinculado às parcelas.</span>
-      `;
-    } else {
-      areaAnexos.innerHTML = anexosPagamento.map(anexo => {
-        const fileId = String(anexo.fileId || "").trim();
-        // A visualização é feita exclusivamente pelo endpoint autenticado do Worker.
-        const nomeArquivo = esc(anexo.nome || "Comprovante");
-        const descricao = esc(anexo.descricao || "Comprovante de pagamento");
-        const parcelaLabel = `Parcela ${anexo.parcela}`;
-
-        return `
-          <div class="expense-attachment-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-            <div class="expense-attachment-info" style="min-width:0;">
-              <strong>${descricao}</strong>
-              <small style="display:block;">${parcelaLabel}${anexo.dataParcela ? ` · ${esc(anexo.dataParcela)}` : ""}</small>
-              <small style="display:block;">${nomeArquivo}</small>
-            </div>
-            ${fileId ? `<button type="button" class="secondary small" data-expense-file="${esc(fileId)}" data-expense-event="${esc(EVENTO_ATUAL)}" style="display:inline-flex;align-items:center;">VER COMPROVANTE</button>` : `<small style="color:#c66;">Identificador do arquivo indisponível</small>`}
-          </div>
-        `;
-      }).join("");
+    areaAnexos.innerHTML = `<span style="color:#78827c;">Carregando anexos...</span>`;
+    try {
+      const respostaAnexos = await apiPost("listarAnexosDespesa", {
+        token: getSession()?.token, evento: EVENTO_ATUAL, numero: despesa.numero
+      });
+      const anexosDrive = Array.isArray(respostaAnexos?.anexos) ? respostaAnexos.anexos : [];
+      const pagamentosDespesa = Array.isArray(despesa.pagamentos) ? despesa.pagamentos : [];
+      const anexosPagamento = pagamentosDespesa.flatMap((pag, indice) =>
+        (Array.isArray(pag.anexos) ? pag.anexos : []).map(anexo => ({
+          ...anexo, parcela: indice + 1, dataParcela: pag.data || ""
+        }))
+      );
+      const metadadosPagamento = new Map(anexosPagamento.map(anexo => [String(anexo.fileId || ""), anexo]));
+      if (!anexosDrive.length) {
+        areaAnexos.innerHTML = `<span style="color:#78827c;">Nenhum anexo encontrado nesta despesa.</span>`;
+      } else {
+        areaAnexos.innerHTML = anexosDrive.map(anexo => {
+          const fileId = String(anexo.fileId || "").trim();
+          const pagamento = metadadosPagamento.get(fileId);
+          const titulo = pagamento ? esc(pagamento.descricao || "Comprovante de pagamento") : "Anexo da despesa";
+          const detalhe = pagamento ? `Parcela ${pagamento.parcela}${pagamento.dataParcela ? ` · ${esc(pagamento.dataParcela)}` : ""}` : "Documento anexado à despesa";
+          return `
+            <div class="expense-attachment-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+              <div class="expense-attachment-info" style="min-width:0;">
+                <strong>${titulo}</strong>
+                <small style="display:block;">${detalhe}</small>
+                <small style="display:block;">${esc(anexo.nome || "Arquivo")}</small>
+              </div>
+              ${fileId ? `<button type="button" class="secondary small" data-expense-file="${esc(fileId)}" data-expense-event="${esc(EVENTO_ATUAL)}" data-expense-number="${esc(despesa.numero)}" style="display:inline-flex;align-items:center;">VER ANEXO</button>` : `<small style="color:#c66;">Identificador do arquivo indisponível</small>`}
+            </div>`;
+        }).join("");
+      }
+    } catch (erro) {
+      areaAnexos.innerHTML = `<span style="color:#c66;">Não foi possível carregar os anexos: ${esc(erro.message || "erro desconhecido")}.</span>`;
     }
   }
 
@@ -7127,7 +7123,7 @@ async function visualizarComprovanteDespesa_(botao) {
     const response = await fetch(`${WORKER_API_URL}/admin/expense-file`, {
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({token:session.token, fileId, evento})
+      body:JSON.stringify({token:session.token, fileId, evento, numero:botao.dataset.expenseNumber})
     });
     if (!response.ok) {
       let mensagem = "Não foi possível carregar o comprovante.";
