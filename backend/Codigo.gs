@@ -7290,14 +7290,10 @@ function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosOb
       validarAssinaturaArquivo_(bytes,doc.mimeType);
       validarExtensaoMimeArquivo_(doc.nomeOriginal,doc.mimeType);
       const blob = Utilities.newBlob(bytes, doc.mimeType, nomeFinal);
-      const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
-
-      // Nunca tornar documento do atleta público.
-      try {
-        file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
-      } catch (e) {}
-
+      const file = folder.createFile(blob);
+      // Registrar antes de aplicar a política: em falha, o helper registra o ID.
       criados.push(file);
+      garantirArquivoPrivadoDrive_(file);
     });
 
     return criados.map(function(file) {
