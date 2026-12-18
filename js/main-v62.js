@@ -4625,7 +4625,7 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
   const percursoId = document.getElementById("categoryRouteId")?.value || "";
 
   if (idadeMinima !== "" && (!Number.isInteger(Number(idadeMinima)) || Number(idadeMinima) < 0 || Number(idadeMinima) > 120)) return mostrarErroConfig_("categoryError", "Informe uma idade mínima válida entre 0 e 120 anos.");
-  if (idadeMaxima !== "" && (!Number.isInteger(Number(idadeMaxima)) || Number(idadeMaxima) < 0 || Number(idadeMaxima) > 120)) return mostrarErroConfig_("categoryError", "Informe uma idade máxima válida entre 0 e 120 anos.");
+  if (idadeMaxima !== "" && (!Number.isInteger(Number(idadeMaxima)) || Number(idadeMaxima) < 1 || Number(idadeMaxima) > 120)) return mostrarErroConfig_("categoryError", "Informe uma idade máxima válida entre 0 e 120 anos.");
   if (idadeMinima !== "" && idadeMaxima !== "" && Number(idadeMinima) > Number(idadeMaxima)) return mostrarErroConfig_("categoryError", "A idade mínima não pode ser maior que a idade máxima.");
 
   if (!nome) {
