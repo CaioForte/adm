@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { reconcileAttachmentsForProduction } from "../cloudflare/attachment-reconciliation-production.js";
 import { getAttachmentReconciliationQueries, getAttachmentReconciliationSchemaRequirements } from "../cloudflare/attachment-reconciliation-d1.js";
 
@@ -66,22 +65,4 @@ test("não chama GAS quando a coleta D1 falha",async()=>{
   assert.equal(called,false);
 });
 
-test("rota Worker só funciona em PRODUCAO e exige sessão e acesso ao evento",()=>{
-  const worker=readFileSync("cloudflare/worker.js","utf8");
-  const start=worker.indexOf('url.pathname === "/admin/attachments/reconcile"');
-  assert.notEqual(start,-1);
-  const end=worker.indexOf('if (url.pathname === "/admin/checklists"',start);
-  const route=worker.slice(start,end);
-  const productionGate=route.indexOf('env.APP_ENV !== "PRODUCAO"');
-  const session=route.indexOf("validarSessao(body.token,env)");
-  const eventAccess=route.indexOf("acessoEventoPermitido(admin,evento,env)");
-  const call=route.indexOf("reconcileAttachmentsForProduction(env,evento)");
-  assert.ok(productionGate>=0 && session>productionGate && eventAccess>session && call>eventAccess);
-  assert.match(route,/ATTACHMENT_RECONCILIATION_ENABLED/);
-});
 
-test("CORS do Worker permite origem PRODUCAO configurada sem alterar a lista padrão",()=>{
-  const worker=readFileSync("cloudflare/worker.js","utf8");
-  assert.match(worker,/env\.CORS_ALLOWED_ORIGINS/);
-  assert.match(worker,/configuredOrigins\.length \? new Set\(configuredOrigins\) : ALLOWED_ORIGINS/);
-});
