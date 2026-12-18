@@ -129,7 +129,8 @@ A etapa integrada só pode ser considerada aprovada quando:
 ## Estado atual
 
 - Auditoria estática dos fluxos e validações de upload concluída na branch.
-- 49 testes automatizados aprovados pelo GitHub Actions na execução 73 (49 aprovados, 0 falhas).
+- Auditoria estática de consistência D1 x Drive concluída parcialmente; a listagem de inscrições oculta vínculos sem arquivo ativo, sem apagar metadados. Não existe reconciliador global para os demais módulos.
+- 51 testes automatizados aprovados pelo GitHub Actions na execução 84 (51 aprovados, 0 falhas).
 - Sintaxe do Worker e dos arquivos Apps Script aprovada.
 - Nenhum teste integrado com serviços reais de produção foi executado.
 - Nenhuma migration foi aplicada em produção.
