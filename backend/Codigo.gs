@@ -5200,6 +5200,23 @@ function obterArquivoDaPastaRegistro_(pasta, fileId) {
  * da inscrição. Não exigimos CPF no nome: documentos legados podem ter
  * nomenclaturas diferentes.
  */
+/**
+ * Aplica a política de compartilhamento privado antes de vincular/entregar
+ * qualquer anexo. Em caso de falha, não silencia o erro e registra o ID
+ * para recuperação manual; o arquivo nunca é apagado automaticamente.
+ */
+function garantirArquivoPrivadoDrive_(arquivo) {
+  if (!arquivo) throw new Error("Arquivo do Google Drive não foi criado.");
+  try {
+    arquivo.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
+  } catch (erro) {
+    const fileId = arquivo.getId();
+    Logger.log("FALHA AO REFORÇAR PRIVACIDADE NO DRIVE. Arquivo preservado para conferência: " + fileId + ". Erro: " + (erro && erro.message ? erro.message : erro));
+    throw new Error("Não foi possível aplicar a política de acesso privado ao anexo. O arquivo foi preservado para conferência administrativa. ID: " + fileId);
+  }
+  return arquivo;
+}
+
 function obterPastaInscricaoWorker_(evento, numero, criar) {
   // Inscrições de dupla podem chegar como 197-1 / 197-2, mas os anexos
   // dos dois atletas ficam na pasta única da inscrição-base (Inscrição-197).
@@ -5287,7 +5304,7 @@ function uploadRouteGpxWorker_(body) {
   const nomeSeguro = sanitizarNomeArquivo_(nomeOriginal).replace(/\.gpx$/i, "") + ".gpx";
   const nomeFinal = sanitizarNomeArquivo_(routeId) + " - " + nomeSeguro;
   const blob = Utilities.newBlob(bytes, "application/gpx+xml", nomeFinal);
-  const arquivo = pasta.createFile(blob);
+  const arquivo = garantirArquivoPrivadoDrive_(pasta.createFile(blob));
   return {
     fileId: arquivo.getId(),
     nome: arquivo.getName(),
@@ -5348,7 +5365,7 @@ function uploadAnexoInscricaoViaWorker_(body) {
   const atleta = sanitizarNomeArquivo_(body.nomeAtleta || "Atleta");
   const nomeFinal = tipo + " - " + cpf + " - " + atleta + " - " + Date.now() + extensao;
   const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
-  const file = folder.createFile(blob);
+  const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
   return { numero, evento, nome:file.getName(), fileId:file.getId(), mimeType:file.getMimeType(), tamanho:file.getSize(), tipoDocumento:tipo };
 }
 
@@ -5490,10 +5507,7 @@ function uploadArquivo_(
      * Não usar setSharing().
      */
 
-    const file =
-      folder.createFile(
-        blob
-      );
+    const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
 
     // O arquivo permanece privado. A visualização é feita pela rota
     // autenticada do Apps Script, que valida sessão, evento e inscrição.
@@ -5581,19 +5595,7 @@ function listarArquivosDrive_(
        * Mantemos o arquivo PRIVADO e entregamos ao admin
        * somente pela rota autenticada do Web App.
        */
-      try {
-        file.setSharing(
-          DriveApp.Access.PRIVATE,
-          DriveApp.Permission.VIEW
-        );
-      } catch (sharingError) {
-        console.log(
-          'Não foi possível reforçar a privacidade do arquivo ' +
-          fileId +
-          ': ' +
-          sharingError.message
-        );
-      }
+      garantirArquivoPrivadoDrive_(file);
 
       const url =
         token
@@ -7288,7 +7290,7 @@ function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosOb
       validarAssinaturaArquivo_(bytes,doc.mimeType);
       validarExtensaoMimeArquivo_(doc.nomeOriginal,doc.mimeType);
       const blob = Utilities.newBlob(bytes, doc.mimeType, nomeFinal);
-      const file = folder.createFile(blob);
+      const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
 
       // Nunca tornar documento do atleta público.
       try {
