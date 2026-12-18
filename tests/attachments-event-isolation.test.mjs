@@ -534,3 +534,41 @@ test("inscrição em dupla: conclusão do Atleta 2 registra IDs de uploads parci
   assert.match(handler, /uploadDriveIndeterminado/);
   assert.match(handler, /conferirPastaAntesDeReenviar:\s*true/);
 });
+
+
+test("reconciliação de inscrição: lista somente arquivos ativos no Drive e não apaga metadados D1", () => {
+  const gasList = functionSource(codigo, "listarAnexosInscricaoWorker_");
+  assert.match(gasList, /file\.isTrashed\(\)/);
+
+  const sync = asyncFunctionSource(worker, "sincronizarDocumentosInscricaoDrive");
+  assert.match(sync, /fileIdsAtivos\.add\(fileId\)/);
+  assert.match(sync, /return fileIdsAtivos/);
+  assert.match(sync, /INSERT INTO registration_documents/);
+  assert.doesNotMatch(sync, /DELETE FROM registration_documents/);
+
+  const handler = asyncFunctionSource(worker, "gerenciarDocumentoInscricao");
+  assert.match(handler, /const fileIdsAtivos = await sincronizarDocumentosInscricaoDrive/);
+  assert.match(handler, /fileIdsAtivos\.has\(String\(d\.object_key\)\.slice\(6\)\)/);
+});
+
+test("consistência dos vínculos: downloads de cada módulo conferem o arquivo na pasta específica do registro", () => {
+  const expense = asyncFunctionSource(worker, "obterArquivoAnexoDespesa");
+  assert.match(expense, /WHERE a\.drive_file_id=\? AND e\.event_id=\?/);
+  assert.match(expense, /numero:vinculo\.expense_number/);
+  assert.match(functionSource(despesas, "obterAnexoDespesaWorker_"), /obterPastaEventoModuloRegistro_\(evento,\s*"DESPESAS"/);
+
+  const sponsorship = asyncFunctionSource(worker, "obterArquivoComprovantePatrocinio");
+  assert.match(sponsorship, /sponsorship_receipt_attachments/);
+  assert.match(sponsorship, /r\.event_id=\?/);
+  assert.match(functionSource(despesas, "obterAnexoPatrocinioWorker_"), /obterPastaEventoModuloRegistro_\(evento,\s*"PATROCINIOS"/);
+
+  const checklist = asyncFunctionSource(worker, "obterAnexoChecklist");
+  assert.match(checklist, /i\.checklist_id=a\.checklist_id/);
+  assert.match(checklist, /c\.event_id=a\.event_id/);
+  assert.match(functionSource(despesas, "obterAnexoChecklistWorker_"), /obterPastaEventoModuloRegistro_\(evento,\s*"CHECKLIST"/);
+
+  const gpx = asyncFunctionSource(worker, "baixarGpxPercurso");
+  assert.match(gpx, /r\.id=\? AND r\.event_id=\?/);
+  assert.match(gpx, /routeId\}\)/);
+  assert.match(functionSource(despesas, "obterArquivoGpxPercursoWorker_"), /obterPastaEventoModuloRegistro_\(evento,\s*"PERCURSO"/);
+});
