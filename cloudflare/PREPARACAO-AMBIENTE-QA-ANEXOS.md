@@ -84,3 +84,16 @@ Até essa etapa:
 - Nenhum deploy de Worker, Pages ou Apps Script foi realizado.
 - Nenhum arquivo ou pasta do Drive real foi alterado.
 - Nenhum teste integrado foi executado.
+
+
+## Bloqueio crítico encontrado no Apps Script
+
+A revisão do código encontrou `DRIVE_ROOT_FOLDER_ID` declarado diretamente em `backend/Codigo.gs`, com um ID literal. Esse ID não deve ser copiado para QA nem exposto em uma implantação de teste. Antes de implantar o GAS QA, separar a raiz por configuração: o projeto QA deve apontar exclusivamente para o ID da pasta `ITMR-QA-ANEXOS`, enquanto o projeto de produção mantém sua raiz atual. A mudança precisa ser feita e revisada sem imprimir ou compartilhar o ID real em logs/documentação.
+
+O Worker QA também deve usar um segredo `GAS_UPLOAD_SECRET` novo, definido como secret no Cloudflare QA, e o projeto Apps Script QA deve ter o mesmo valor em `CLOUDFLARE_UPLOAD_SECRET`. Não inserir nenhum desses valores no arquivo `wrangler.qa.example.jsonc`.
+
+## Modelo Wrangler QA
+
+Foi adicionado `wrangler.qa.example.jsonc` como modelo. Ele usa nome de Worker e recursos de QA, mas contém placeholders intencionais para o ID do D1 e URL do Apps Script. **Não está pronto para deploy** enquanto os placeholders não forem substituídos por identificadores QA confirmados. O bucket R2 de checklist também precisa ser criado exclusivamente para QA. Não reutilizar IDs, buckets, URLs ou secrets de produção.
+
+O modelo não configura credenciais de InfinitePay nem Turnstile. Não executar fluxos de pagamento reais no QA; para testes de checkout, usar mock/sandbox apropriado e desabilitar qualquer integração financeira real.
