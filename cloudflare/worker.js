@@ -4680,18 +4680,35 @@ async function responderAssistentePublico(request, env) {
     const geracao = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
       messages,
       max_tokens: 420,
-      temperature: 0.2
+      temperature: 0.2,
+      chat_template_kwargs: {
+        enable_thinking: false
+      }
     });
-    const texto = String(
-      geracao?.response ||
-      geracao?.choices?.[0]?.message?.content ||
-      geracao?.result?.response ||
-      ""
-    ).trim();
-    if (!texto) return resposta({ sucesso: false, mensagem: "Não consegui formular uma resposta agora. Tente novamente ou fale com a organização." }, 502);
+
+    // Workers AI pode devolver o texto em diferentes envelopes conforme o
+    // formato do modelo. Aceitamos apenas conteúdo textual da resposta final.
+    const conteudo = geracao?.response ??
+      geracao?.choices?.[0]?.message?.content ??
+      geracao?.result?.response ??
+      geracao?.output_text ??
+      "";
+    const texto = (typeof conteudo === "string"
+      ? conteudo
+      : Array.isArray(conteudo)
+        ? conteudo.map(parte => typeof parte === "string" ? parte : String(parte?.text || "")).join("")
+        : "").trim();
+
+    if (!texto) {
+      console.error("ASSISTENTE SEM TEXTO NA RESPOSTA DO MODELO:", {
+        chaves: geracao && typeof geracao === "object" ? Object.keys(geracao) : [],
+        finishReason: geracao?.choices?.[0]?.finish_reason || null
+      });
+      return resposta({ sucesso: false, mensagem: "Não consegui formular uma resposta agora. Tente novamente ou fale com a organização." }, 502);
+    }
     return resposta({ sucesso: true, resposta: texto });
   } catch (erro) {
-    console.error("ERRO NO ASSISTENTE PUBLICO:", erro?.message || String(erro));
+    console.error("ERRO NO ASSISTENTE PUBLICO:", erro?.name || "Erro", erro?.message || String(erro));
     return resposta({ sucesso: false, mensagem: "O atendimento está temporariamente indisponível. Tente novamente em instantes." }, 503);
   }
 }
