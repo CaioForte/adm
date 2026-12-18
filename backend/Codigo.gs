@@ -422,7 +422,7 @@ function listarLotes_(token, evento) {
 
   evento =
     String(
-      evento || 'MTB2026'
+      evento || ''
     )
       .trim()
       .toUpperCase();
@@ -5361,12 +5361,13 @@ function uploadArquivo_(
     base64.length >
     7 * 1024 * 1024
   ) {
-
-    throw new Error(
-      'Arquivo muito grande. O limite é de 5 MB.'
-    );
+    throw new Error('Arquivo muito grande. O limite é de 5 MB.');
   }
-
+  if (!["application/pdf","image/jpeg","image/png","image/webp"].includes(mimeType.toLowerCase())) {
+    throw new Error("Formato não permitido. Envie PDF, JPG, PNG ou WEBP.");
+  }
+  const bytes = Utilities.base64Decode(base64);
+  validarAssinaturaArquivo_(bytes,mimeType);
 
   const evento = String(body.evento || "").trim().toUpperCase();
   if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) {
@@ -5418,12 +5419,6 @@ function uploadArquivo_(
       ' - ' +
       nomeAtleta +
       extensao;
-
-
-    const bytes =
-      Utilities.base64Decode(
-        base64
-      );
 
 
     const blob =
