@@ -9,11 +9,14 @@ const READ_ONLY_SQL = Object.freeze({
            'INSCRICOES' AS module,
            'Inscrição-' || printf('%03d', CAST(r.registration_number AS INTEGER)) AS recordId,
            substr(d.object_key, 7) AS fileId,
-           d.file_name AS fileName
+           MIN(d.file_name) AS fileName,
+           COUNT(*) AS linkCount,
+           COUNT(DISTINCT d.registration_id) AS registrationCount
     FROM registration_documents d
     INNER JOIN registrations r ON r.id = d.registration_id
     WHERE r.event_id = ? AND d.object_key LIKE 'drive:%'
-    ORDER BY r.registration_number, d.created_at, d.id
+    GROUP BY r.event_id, CAST(r.registration_number AS INTEGER), d.object_key
+    ORDER BY CAST(r.registration_number AS INTEGER), d.object_key
   `,
   expenses: `
     SELECT e.event_id AS eventId,
@@ -142,7 +145,8 @@ export async function collectD1AttachmentInventory(db, eventId) {
         module: String(row.module ?? "").trim().toUpperCase(),
         recordId: String(row.recordId ?? "").trim(),
         fileId,
-        fileName: String(row.fileName ?? "").trim()
+        fileName: String(row.fileName ?? "").trim(),
+        duplicateLink: Number(row.linkCount || 0) > Number(row.registrationCount || 0)
       });
     }
     completedModules.push(moduleName);
