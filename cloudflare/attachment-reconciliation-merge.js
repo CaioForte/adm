@@ -18,7 +18,7 @@ export function mergeAttachmentInventories(d1Inventory, driveInventory, eventId)
       !Array.isArray(d1Inventory.links)) {
     throw new Error("Inventário D1 ausente, incompleto ou incompatível com o evento.");
   }
-  if (!driveInventory || driveInventory.source !== "DRIVE_QA" ||
+  if (!driveInventory || driveInventory.source !== "DRIVE_PRODUCAO" ||
       driveInventory.readOnly !== true || cleanEvent(driveInventory.eventId) !== event ||
       !Array.isArray(driveInventory.driveFiles) || !driveInventory.modules) {
     throw new Error("Inventário Drive ausente ou incompatível com o evento.");
@@ -63,7 +63,7 @@ export function mergeAttachmentInventories(d1Inventory, driveInventory, eventId)
   return Object.freeze({
     ...result,
     complete: true,
-    source: "D1+DRIVE_QA",
+    source: "D1+DRIVE_PRODUCAO",
     missingEmptyModules: Object.freeze(missingModules),
     driveAnomalies: Object.freeze(Array.isArray(driveInventory.anomalies) ? driveInventory.anomalies.slice() : []),
     driveTotals: driveInventory.totals || null
