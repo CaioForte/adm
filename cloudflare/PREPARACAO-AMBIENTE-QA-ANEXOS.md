@@ -86,9 +86,9 @@ Até essa etapa:
 - Nenhum teste integrado foi executado.
 
 
-## Bloqueio crítico encontrado no Apps Script
+## Bloqueio crítico encontrado e corrigido no Apps Script
 
-A revisão do código encontrou `DRIVE_ROOT_FOLDER_ID` declarado diretamente em `backend/Codigo.gs`, com um ID literal. Esse ID não deve ser copiado para QA nem exposto em uma implantação de teste. Antes de implantar o GAS QA, separar a raiz por configuração: o projeto QA deve apontar exclusivamente para o ID da pasta `ITMR-QA-ANEXOS`, enquanto o projeto de produção mantém sua raiz atual. A mudança precisa ser feita e revisada sem imprimir ou compartilhar o ID real em logs/documentação.
+A constante com ID literal da raiz foi removida de `backend/Codigo.gs`. A raiz agora é lida das Script Properties por `obterRaizDriveConfigurada_()`. A validação é bidirecional: QA só aceita a pasta `ITMR-QA-ANEXOS`, e PRODUÇÃO rejeita essa pasta. O ID real da produção não deve ser copiado para QA nem exposto em commits, logs ou mensagens.
 
 O Worker QA também deve usar um segredo `GAS_UPLOAD_SECRET` novo, definido como secret no Cloudflare QA, e o projeto Apps Script QA deve ter o mesmo valor em `CLOUDFLARE_UPLOAD_SECRET`. Não inserir nenhum desses valores no arquivo `wrangler.qa.example.jsonc`.
 
@@ -121,3 +121,23 @@ O código foi alterado para não manter o ID da raiz do Drive no repositório. A
 6. Fazer primeiro os testes de leitura e gravação com dados sintéticos, confirmando que os arquivos aparecem somente sob a raiz QA. Não usar anexos reais.
 
 A alteração está somente na branch de desenvolvimento. Nenhuma propriedade de Script Properties foi criada ou modificada, nenhum ID foi copiado para o QA e nenhuma implantação foi executada. A versão de produção atualmente publicada continua inalterada.
+
+
+## Pré-validação manual do Apps Script (somente leitura)
+
+Antes de publicar qualquer versão, abra o projeto Apps Script correspondente e execute manualmente a função `validarConfiguracaoDrive_` pelo editor.
+
+A função:
+- Lê `APP_ENV` e `DRIVE_ROOT_FOLDER_ID` das Script Properties.
+- Tenta abrir a pasta configurada e confirmar seu nome.
+- Em QA, aceita somente `ITMR-QA-ANEXOS`.
+- Em PRODUÇÃO, rejeita a pasta `ITMR-QA-ANEXOS`.
+- Retorna o ambiente e o nome da raiz validada.
+
+A pré-validação não cria, move, exclui ou altera arquivos, pastas ou propriedades. Ela confirma que a configuração e o acesso de leitura à pasta estão disponíveis para a conta que executa o script. Execute-a separadamente no projeto de produção e no projeto QA.
+
+**Atenção:** não execute `configurarSistema()` como substituto dessa validação. Essa função cria/atualiza abas da planilha e não é um teste de configuração do Drive.
+
+Se a função falhar, não publique. Corrija as Script Properties ou as permissões diretamente no projeto correspondente e execute novamente. Não envie IDs ou segredos pelo chat.
+
+A função de listagem de anexos de inscrição também foi ajustada para propagar erros de acesso/configuração do Drive, em vez de retornar uma lista vazia e ocultar a falha.
