@@ -5365,7 +5365,10 @@ function uploadArquivo_(
   }
 
 
-  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
+  const evento = String(body.evento || "").trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) {
+    throw new Error("Evento inválido ou não informado.");
+  }
   const inscricao = obterInscricaoPorId_(id, evento);
 
 
@@ -5446,10 +5449,6 @@ function uploadArquivo_(
       file.getId();
 
 
-    const url =
-      'https://drive.google.com/uc?export=download&id=' +
-      encodeURIComponent(fileId);
-
 
     return {
 
@@ -5468,9 +5467,6 @@ function uploadArquivo_(
 
         fileId:
           fileId,
-
-        url:
-          url,
 
         mimeType:
           file.getMimeType(),
