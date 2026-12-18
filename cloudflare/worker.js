@@ -4606,9 +4606,9 @@ async function responderAssistentePublico(request, env) {
 
     // Pedidos para criar/gerar o avatar recebem o link direto do gerador.
     const pedeCriarAvatar =
-      /\\b(?:criar|fazer|gerar|montar)\\b.{0,35}\\b(?:meu|minha|um|uma)?\\s*avatar\\b/i.test(mensagem) ||
-      /\\b(?:quero|gostaria de|preciso de)\\b.{0,35}\\bavatar\\b/i.test(mensagem) ||
-      /\\b(?:link|p[aá]gina)\\b.{0,25}\\b(?:do|para o)\\s+avatar\\b/i.test(mensagem);
+      /\b(?:criar|fazer|gerar|montar)\b.{0,35}\b(?:meu|minha|um|uma)?\s*avatar\b/i.test(mensagem) ||
+      /\b(?:quero|gostaria de|preciso de)\b.{0,35}\bavatar\b/i.test(mensagem) ||
+      /\b(?:link|p[aá]gina)\b.{0,25}\b(?:do|para o)\s+avatar\b/i.test(mensagem);
     if (pedeCriarAvatar) {
       return resposta({
         sucesso: true,
