@@ -141,3 +141,18 @@ A pré-validação não cria, move, exclui ou altera arquivos, pastas ou proprie
 Se a função falhar, não publique. Corrija as Script Properties ou as permissões diretamente no projeto correspondente e execute novamente. Não envie IDs ou segredos pelo chat.
 
 A função de listagem de anexos de inscrição também foi ajustada para propagar erros de acesso/configuração do Drive, em vez de retornar uma lista vazia e ocultar a falha.
+
+
+## Conferência obrigatória das permissões do Google Drive
+
+A função `validarConfiguracaoDrive_` confirma o acesso de leitura e o nome da raiz, mas **não inspeciona as permissões de compartilhamento da pasta nem as permissões herdadas pelos arquivos**. Alguns fluxos também tentam aplicar `DriveApp.Access.PRIVATE`; quando essa tentativa falha, o código registra o erro e segue o fluxo. Portanto, a validação por código não é prova de que todos os anexos estejam privados.
+
+Antes da publicação, revisar manualmente as permissões da raiz de produção e da raiz QA no Google Drive:
+
+- Conferir o campo **Acesso geral** da raiz e das pastas descendentes: não deve estar como “Qualquer pessoa com o link” nem público.
+- Revisar usuários, grupos e acesso de domínio com permissão herdada da raiz. Manter somente pessoas e grupos que realmente precisam acessar os documentos daquele ambiente.
+- Confirmar que a conta/projeto Apps Script de QA não possui acesso à raiz de produção e que a conta de produção não utiliza a raiz QA.
+- Lembrar que arquivos podem herdar permissões da pasta pai; verificar a cadeia de pastas, não apenas a permissão individual do arquivo.
+- Não remover permissões em massa nem alterar pastas reais como parte desta auditoria. Qualquer ajuste deve ser deliberado pelo responsável pelo Drive.
+
+A pré-validação atual continua sendo somente leitura e não substitui esta conferência de compartilhamento.
