@@ -45,7 +45,10 @@ test("coletor normaliza registros de todos os módulos", async () => {
   const queries = getAttachmentReconciliationQueries();
   const rowsByQuery = {};
   for (const sql of Object.values(queries)) rowsByQuery[sql] = [];
-  rowsByQuery[queries.registrations] = [\n    {eventId:"MTB2026",module:"INSCRICOES",recordId:"Inscrição-001",fileId:"doc-1",fileName:"RG.pdf",linkCount:2,registrationCount:2},\n    {eventId:"MTB2026",module:"INSCRICOES",recordId:"Inscrição-002",fileId:"doc-2",fileName:"CPF.pdf",linkCount:2,registrationCount:1}\n  ];
+  rowsByQuery[queries.registrations] = [
+    {eventId:"MTB2026",module:"INSCRICOES",recordId:"Inscrição-001",fileId:"doc-1",fileName:"RG.pdf",linkCount:2,registrationCount:2},
+    {eventId:"MTB2026",module:"INSCRICOES",recordId:"Inscrição-002",fileId:"doc-2",fileName:"CPF.pdf",linkCount:2,registrationCount:1}
+  ];
   rowsByQuery[queries.sponsorships] = [{eventId:"MTB2026",module:"PATROCINIOS",recordId:"Patrocínio-002",fileId:"proof-2",fileName:"recibo.pdf"}];
   const result = await collectD1AttachmentInventory(fakeDb(rowsByQuery), "MTB2026");
   assert.equal(result.links.length, 2);
