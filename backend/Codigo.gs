@@ -6659,12 +6659,13 @@ function validarAssinaturaArquivo_(bytes, mimeType) {
   if (!Array.isArray(bytes) || !bytes.length || bytes.length > 5 * 1024 * 1024) {
     throw new Error("O arquivo deve ter até 5 MB e não pode estar vazio.");
   }
-  const comeca = (assinatura) => assinatura.every((valor,index)=>bytes[index]===valor);
+  const byteUnsigned = (valor) => ((Number(valor) % 256) + 256) % 256;
+  const comeca = (assinatura) => assinatura.every((valor,index)=>byteUnsigned(bytes[index])===valor);
   const assinaturaValida =
     mime === "application/pdf" ? comeca([0x25,0x50,0x44,0x46,0x2D]) :
     mime === "image/jpeg" ? comeca([0xFF,0xD8,0xFF]) :
     mime === "image/png" ? comeca([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]) :
-    mime === "image/webp" ? comeca([0x52,0x49,0x46,0x46]) && String.fromCharCode.apply(null,bytes.slice(8,12)) === "WEBP" :
+    mime === "image/webp" ? comeca([0x52,0x49,0x46,0x46]) && String.fromCharCode.apply(null,bytes.slice(8,12).map(byteUnsigned)) === "WEBP" :
     false;
   if (!assinaturaValida) throw new Error("O conteúdo do arquivo não corresponde ao formato informado.");
   return true;
