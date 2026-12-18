@@ -259,14 +259,7 @@ function listarDespesas_(
       .toUpperCase();
 
 
-  if (
-    eventoAtual !== "MTB2026" &&
-    eventoAtual !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(eventoAtual)) throw new Error("Evento inválido.");
 
 
   const ultimaLinha =
@@ -633,14 +626,7 @@ function excluirDespesa_(
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   /* =====================================================
@@ -776,14 +762,7 @@ function uploadAnexoDespesa_(body, sessaoValidadaPeloWorker) {
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   if (!base64) {
@@ -1023,14 +1002,7 @@ function listarAnexosDespesa_(
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   /* =====================================================
@@ -1191,14 +1163,7 @@ function visualizarAnexoDespesa_(
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   if (!fileId) {
