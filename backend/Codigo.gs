@@ -48,10 +48,35 @@ const CONFIG = {
    ===================================================== */
 
 /*
- * ID EXATO DA PASTA RAIZ DO GOOGLE DRIVE
+ * A raiz do Drive e o ambiente são configurados nas Propriedades
+ * do Script. Não manter IDs de pastas no código-fonte.
+ *
+ * PRODUCAO:
+ *   APP_ENV=PRODUCAO
+ *   DRIVE_ROOT_FOLDER_ID=<ID da raiz atual de produção>
+ *
+ * QA:
+ *   APP_ENV=QA
+ *   DRIVE_ROOT_FOLDER_ID=<ID exclusivo da pasta ITMR-QA-ANEXOS>
  */
-const DRIVE_ROOT_FOLDER_ID =
-  '1kNz8ytaoiq3pny_Spok7p4-ZCp6DMWDg';
+function obterRaizDriveConfigurada_() {
+  const propriedades = PropertiesService.getScriptProperties();
+  const ambiente = String(propriedades.getProperty("APP_ENV") || "").trim().toUpperCase();
+  const raizId = String(propriedades.getProperty("DRIVE_ROOT_FOLDER_ID") || "").trim();
+
+  if (ambiente !== "PRODUCAO" && ambiente !== "QA") {
+    throw new Error("Ambiente do Apps Script não configurado. Defina APP_ENV como PRODUCAO ou QA.");
+  }
+  if (!raizId) {
+    throw new Error("Raiz do Google Drive não configurada em DRIVE_ROOT_FOLDER_ID.");
+  }
+
+  const raiz = DriveApp.getFolderById(raizId);
+  if (ambiente === "QA" && raiz.getName() !== "ITMR-QA-ANEXOS") {
+    throw new Error("O ambiente QA só pode utilizar a pasta raiz ITMR-QA-ANEXOS.");
+  }
+  return raiz;
+}
 
 
 /* =====================================================
@@ -5117,7 +5142,7 @@ function obterPastaEventoModuloRegistro_(evento, modulo, registro, criar) {
   if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para armazenamento do anexo.");
   if (!modulosPermitidos[moduloSeguro]) throw new Error("Módulo inválido para armazenamento do anexo.");
   if (!registroSeguro || registroSeguro.length > 150 || /[\\/]/.test(registroSeguro)) throw new Error("Identificador do registro inválido.");
-  const raiz = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
+  const raiz = obterRaizDriveConfigurada_();
   function pasta(parent, nome, criarPasta) {
     const existentes = parent.getFoldersByName(nome);
     if (existentes.hasNext()) {
@@ -5500,13 +5525,6 @@ function listarArquivosDrive_(
   token,
   evento
 ) {
-
-  if (
-    !DRIVE_ROOT_FOLDER_ID
-  ) {
-    return [];
-  }
-
 
   try {
 
