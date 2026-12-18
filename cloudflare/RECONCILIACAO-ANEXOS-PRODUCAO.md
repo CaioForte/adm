@@ -20,7 +20,7 @@ O Worker exige:
 - `GAS_WEBAPP_URL` apontando para a implantação Web App do Apps Script de produção.
 - Secret `GAS_UPLOAD_SECRET` igual à Script Property `CLOUDFLARE_UPLOAD_SECRET` do Apps Script.
 
-O arquivo `wrangler.jsonc` define `APP_ENV=PRODUCAO` e mantém a feature flag como `false` por padrão. Não habilitar a flag até que a nova versão do Apps Script esteja publicada e validada.
+As variáveis `APP_ENV` e `ATTACHMENT_RECONCILIATION_ENABLED` devem ser configuradas no painel do Worker Cloudflare, preservando as demais variáveis já existentes. Manter `APP_ENV=PRODUCAO` e `ATTACHMENT_RECONCILIATION_ENABLED=false` até que a nova versão do Apps Script esteja publicada e validada. Não adicionar variáveis incompletas ao `wrangler.jsonc`, para não sobrescrever configurações existentes no painel.
 
 ## Preparação manual do Apps Script
 
