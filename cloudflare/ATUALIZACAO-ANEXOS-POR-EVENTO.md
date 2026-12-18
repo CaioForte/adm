@@ -57,3 +57,10 @@ Nenhuma publicação ou execução da migração D1 é feita por esta branch.
 - Percursos: a remoção/substituição do GPX continua sendo uma operação explícita do arquivo do percurso, com validação de evento e ID do percurso. Ela não exclui o registro do percurso.
 
 A política é preservar os arquivos: nenhum bloqueio de exclusão move ou apaga documentos. Registros com anexos devem ser arquivados ou tratados por procedimento seguro antes de qualquer remoção definitiva.
+
+
+## Integridade referencial dos anexos de patrocínio
+
+A tabela `sponsorship_receipt_attachments` usa chaves estrangeiras com `ON DELETE RESTRICT` para o recebimento e para o evento. Assim, mesmo que algum fluxo tente remover diretamente o recebimento ou o evento, o D1 impede a exclusão enquanto houver metadados de anexos vinculados. A proteção do Worker continua sendo a primeira barreira; a restrição do banco é uma segunda barreira contra exclusões acidentais.
+
+Comprovantes legados continuam sendo recuperados somente quando o `fileId` está associado ao recebimento no D1 e o administrador tem acesso ao evento. Como esses arquivos antigos podem estar fora da nova estrutura de pastas individuais, a leitura legada não faz a mesma verificação física de pasta que os novos anexos.
