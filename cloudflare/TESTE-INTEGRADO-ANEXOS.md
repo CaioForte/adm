@@ -156,3 +156,28 @@ Matriz adicional:
 - [ ] Repetir os casos em inscrições individuais/duplas, documentos administrativos, despesas, patrocínios, checklist e GPX.
 
 **Limitação conhecida:** a sinalização de resultado indeterminado melhora a operação e evita retries cegos, mas ainda não fornece recuperação automática por chave de idempotência. A aprovação integrada exige testar os cenários acima em QA.
+
+## Auditoria estática de consistência D1 x Google Drive
+
+A revisão estática confirmou que os fluxos de leitura usam o vínculo do D1 para localizar o registro/evento e, em seguida, o Apps Script confere o identificador do arquivo dentro da pasta específica do registro. Isso foi verificado para despesas, patrocínios, checklist, inscrições e GPX.
+
+Ajuste aplicado em inscrições:
+- A listagem consulta os arquivos efetivamente presentes na pasta da inscrição no Drive.
+- Arquivos enviados à lixeira não são reintroduzidos como novos vínculos no D1.
+- A resposta da listagem passa a exibir somente IDs ainda presentes na pasta.
+- Metadados antigos no D1 não são apagados automaticamente; ficam preservados para investigação, mas não são apresentados como arquivos disponíveis.
+
+Limites da auditoria:
+- Não há ainda um reconciliador global que percorra todos os registros D1 e todas as pastas Drive e produza um relatório de arquivos órfãos, ausentes ou duplicados.
+- Para despesas, patrocínios e checklist, vínculos D1 cujo arquivo foi removido ou movido são detectados no momento da tentativa de leitura, que falha com segurança; não são apagados do banco.
+- Upload de comprovante de despesa e vínculo à parcela são etapas separadas. Se o upload terminar e a etapa de vínculo falhar, o arquivo permanece na pasta da despesa e o operador precisa vinculá-lo novamente após validar o identificador.
+- A listagem da pasta de inscrição é uma reconciliação parcial; ela não prova que todos os arquivos presentes foram originados pelo fluxo atual nem que todos os metadados históricos estão corretos.
+
+QA obrigatório:
+- [ ] Comparar, por evento e registro, a lista de IDs D1 com a lista de arquivos ativos no Drive.
+- [ ] Identificar D1 apontando para arquivo ausente/na lixeira e confirmar que a interface não o apresenta como disponível.
+- [ ] Identificar arquivo na pasta sem vínculo D1 e confirmar que ele não é associado automaticamente a registro incorreto.
+- [ ] Validar upload de comprovante de despesa seguido de falha no vínculo à parcela e depois concluir o vínculo com o mesmo identificador, sem novo upload.
+- [ ] Repetir em inscrições, despesas, patrocínios, checklist e GPX.
+
+**Conclusão:** a autorização e a verificação de pertencimento por pasta estão cobertas estaticamente; a consistência real entre D1 e Drive ainda depende de uma execução em QA. Não executar um reconciliador amplo em produção nesta etapa.
