@@ -3906,6 +3906,7 @@ async function gerenciarArquivoGpxPercurso(request, env) {
   const route=await env.DB.prepare("SELECT id,event_id,name,gpx_object_key,gpx_file_name FROM routes WHERE id=? AND event_id=? LIMIT 1").bind(routeId,evento).first();
   if(!route) return resposta({sucesso:false,mensagem:"Percurso não encontrado para o evento selecionado."},404);
   let arquivoGpxEnviado = null;
+  let tentativaUploadGpx = false;
   try {
     if(action==="remove"||action==="remover"){
       const oldRef=String(route.gpx_object_key||"");
@@ -3924,11 +3925,11 @@ async function gerenciarArquivoGpxPercurso(request, env) {
     if(!binary.length||binary.length>5*1024*1024) return resposta({sucesso:false,mensagem:"O arquivo GPX deve ter no máximo 5 MB."},400);
     let xml; try{xml=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));}catch(_){return resposta({sucesso:false,mensagem:"O GPX precisa estar codificado em UTF-8."},400);}
     if(/<!DOCTYPE|<!ENTITY/i.test(xml)||!/<(?:[\w.-]+:)?gpx\b/i.test(xml)||!/<\/(?:[\w.-]+:)?gpx\s*>/i.test(xml)) return resposta({sucesso:false,mensagem:"O arquivo não parece ser um GPX/XML válido."},400);
-    let uploadDriveIndeterminado = true;
+    tentativaUploadGpx = true;
     const uploaded=await chamarGasPercurso(env,{action:"uploadRouteGpxWorker",eventId:evento,routeId,fileName,mimeType:"application/gpx+xml",fileBase64:base64});
     if(!uploaded.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
     arquivoGpxEnviado = uploaded;
-    uploadDriveIndeterminado = false;
+    tentativaUploadGpx = false;
     const oldRef=String(route.gpx_object_key||"");
     await env.DB.prepare("UPDATE routes SET gpx_object_key=?,gpx_file_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind("drive:"+uploaded.fileId,String(uploaded.nome||fileName),routeId,evento).run();
     if(oldRef.startsWith("drive:")&&oldRef.slice(6)!==uploaded.fileId){
@@ -3937,7 +3938,7 @@ async function gerenciarArquivoGpxPercurso(request, env) {
     }
     return resposta({sucesso:true,mensagem:"Arquivo GPX enviado com sucesso.",dados:{routeId,nomeArquivo:uploaded.nome||fileName}});
   }catch(error){
-    const uploadDriveIndeterminado = !arquivoGpxEnviado && /chamarGasPercurso|Google Apps Script retornou uma resposta inválida|resultado do upload é indeterminado/i.test(String(error?.message||""));
+    const uploadDriveIndeterminado = tentativaUploadGpx && !arquivoGpxEnviado;
     console.error("ERRO AO GERENCIAR GPX DO PERCURSO:",{
       erro:error?.message||String(error),
       arquivoDrivePreservado:arquivoGpxEnviado ? {evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||"percurso.gpx"} : null,
