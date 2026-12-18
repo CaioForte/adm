@@ -7024,8 +7024,7 @@ if (areaComprovante) {
     } else {
       areaAnexos.innerHTML = anexosPagamento.map(anexo => {
         const fileId = String(anexo.fileId || "").trim();
-        const urlDrive = String(anexo.url || "").trim() ||
-          (fileId ? `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view` : "");
+        // A visualização é feita exclusivamente pelo endpoint autenticado do Worker.
         const nomeArquivo = esc(anexo.nome || "Comprovante");
         const descricao = esc(anexo.descricao || "Comprovante de pagamento");
         const parcelaLabel = `Parcela ${anexo.parcela}`;
