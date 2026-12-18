@@ -4604,6 +4604,20 @@ async function responderAssistentePublico(request, env) {
     if (!mensagem) return resposta({ sucesso: false, mensagem: "Digite sua dúvida para continuar." }, 400);
     if (mensagem.length < 2) return resposta({ sucesso: false, mensagem: "Digite uma dúvida um pouco mais completa." }, 400);
 
+    // Pedidos de nova inscrição recebem o atalho direto para a seção do formulário.
+    // Não confundir com dúvidas sobre inscrições já realizadas.
+    const pedeNovaInscricao =
+      /\\b(?:quero|gostaria\\s+de|desejo|preciso)\\b.{0,35}\\b(?:me\\s+)?(?:inscrever|inscri[cç][aã]o)\\b/i.test(mensagem) ||
+      /\\b(?:realizar|fazer|começar|iniciar)\\b.{0,25}\\b(?:uma\\s+)?(?:nova\\s+)?inscri[cç][aã]o\\b/i.test(mensagem) ||
+      /\\b(?:link|formul[aá]rio)\\b.{0,30}\\b(?:de\\s+)?inscri[cç][aã]o\\b/i.test(mensagem) ||
+      /\\b(?:inscrever[- ]me|nova\\s+inscri[cç][aã]o)\\b/i.test(mensagem);
+    if (pedeNovaInscricao) {
+      return resposta({
+        sucesso: true,
+        resposta: "Para fazer sua inscrição no Itaitinga MTB Race, acesse a seção de inscrições do portal: [Realizar minha inscrição](https://itaitinga-mtb-inscricoes.pages.dev/index.html#inscricao)."
+      });
+    }
+
     // Dados pessoais nunca devem ser enviados ao modelo. A consulta de inscrição
     // continua no fluxo próprio, protegido por Turnstile e limitação de tentativas.
     const contemDocumento = /(?:\b\d{11}\b|\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}\b)/.test(mensagem);
