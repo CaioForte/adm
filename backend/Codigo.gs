@@ -14,7 +14,7 @@
  * - Configurações
  * - Upload para Google Drive
  * - Nome: CPF - Nome.extensão
- * - Pasta: INSCRICAO-001, INSCRICAO-002...
+ * - Pasta: EVENTO/Inscrições/Inscrição-001, Inscrição-002...
  * - Arquivos privados no Drive
  * - Visualização do arquivo pelo Web App
  *******************************************************/
