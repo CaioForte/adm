@@ -3617,6 +3617,7 @@ async function gerenciarDocumentoInscricao(request, env) {
 
   const action = String(body.action||"upload").trim().toLowerCase();
   let arquivoDrivePreservado = null;
+  const fileName = String(body.fileName||body.nome||"").trim();
   try {
     if (action === "listar") {
       await sincronizarDocumentosInscricaoDrive(env,inscricao);
@@ -3624,7 +3625,6 @@ async function gerenciarDocumentoInscricao(request, env) {
       return resposta({sucesso:true,dados:{arquivos:(docs.results||[]).filter(d=>String(d.object_key||"").startsWith("drive:")).map(d=>({nome:d.file_name,fileId:String(d.object_key).slice(6),mimeType:d.content_type||"application/octet-stream",viaWorker:true}))}});
     }
     if (action !== "upload") return resposta({sucesso:false,mensagem:"Ação de documento inválida."},400);
-    const fileName = String(body.fileName||body.nome||"").trim();
     const mimeType = String(body.mimeType||"").trim().toLowerCase();
     const base64 = String(body.fileBase64||body.arquivoBase64||"").trim();
     const permitidos = new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
