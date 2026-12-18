@@ -5431,16 +5431,8 @@ function uploadArquivo_(
         blob
       );
 
-    /*
-     * O comprovante precisa abrir sem pedir login
-     * na conta Google do administrador.
-     *
-     * Acesso: qualquer pessoa com o link pode visualizar.
-     */
-    file.setSharing(
-      DriveApp.Access.ANYONE_WITH_LINK,
-      DriveApp.Permission.VIEW
-    );
+    // O arquivo permanece privado. A visualização é feita pela rota
+    // autenticada do Apps Script, que valida sessão, evento e inscrição.
 
     const fileId =
       file.getId();
