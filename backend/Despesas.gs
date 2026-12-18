@@ -2022,3 +2022,32 @@ function obterAnexoPatrocinioWorker_(body) {
   const bytes = blob.getBytes();
   return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
 }
+
+
+function obterAnexoChecklistWorker_(body) {
+  const evento = String(body.eventId || "").trim().toUpperCase();
+  const checklistId = Number(body.checklistId || 0);
+  const itemId = Number(body.itemId || 0);
+  const fileId = String(body.fileId || "").trim();
+  if (!evento || !Number.isSafeInteger(checklistId) || checklistId < 1 || !Number.isSafeInteger(itemId) || itemId < 1 || !fileId) throw new Error("Vínculo do anexo de checklist inválido.");
+  const pastaChecklist = obterPastaEventoModuloRegistro_(evento, "CHECKLIST", "Checklist-" + String(checklistId).padStart(3, "0"), false);
+  if (!pastaChecklist) throw new Error("Pasta do checklist não encontrada.");
+  const pastasItem = pastaChecklist.getFoldersByName("Item-" + String(itemId).padStart(3, "0"));
+  if (!pastasItem.hasNext()) throw new Error("Pasta do item não encontrada.");
+  const arquivo = obterArquivoDaPastaRegistro_(pastasItem.next(), fileId);
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo não pertence ao item do checklist informado.");
+  const blob = arquivo.getBlob(), bytes = blob.getBytes();
+  return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
+}
+
+function obterAnexoDespesaWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const numero = Number(body.numero || 0);
+  const fileId = String(body.fileId || "").trim();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !Number.isSafeInteger(numero) || numero < 1 || !fileId) throw new Error("Vínculo do anexo da despesa inválido.");
+  const pasta = obterPastaEventoModuloRegistro_(evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false);
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo não pertence à despesa informada.");
+  const blob = arquivo.getBlob(), bytes = blob.getBytes();
+  return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
+}
