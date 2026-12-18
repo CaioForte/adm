@@ -163,3 +163,20 @@ A pré-validação atual continua sendo somente leitura e não substitui esta co
 Os fluxos de upload de inscrições, GPX, despesas, checklist e patrocínios agora passam pela função `garantirArquivoPrivadoDrive_`. Se o Apps Script não conseguir aplicar `DriveApp.Access.PRIVATE`, o fluxo falha, registra o ID do arquivo preservado no log e não prossegue como se a política tivesse sido aplicada.
 
 Essa proteção por arquivo **não elimina permissões herdadas da pasta pai** nem comprova que a raiz não esteja compartilhada. A conferência manual da raiz e da cadeia de pastas acima continua obrigatória. Em caso de falha no upload, não apagar o arquivo automaticamente: usar o ID registrado para conferência administrativa.
+
+
+## Preparação manual do Apps Script QA — publicação controlada
+
+A publicação do Apps Script é manual e deve ser feita pelo proprietário do projeto. Não há publicação automática pelo GitHub Actions.
+
+1. Criar um projeto Apps Script separado chamado `Itaitinga MTB — QA` (não reutilizar o projeto publicado de produção).
+2. Copiar para o projeto QA os arquivos `.gs` atualizados da branch, preservando os arquivos auxiliares necessários ao funcionamento do projeto.
+3. Criar a pasta raiz exclusiva do Drive com o nome exato `ITMR-QA-ANEXOS`. Não usar pastas ou arquivos reais.
+4. Em **Configurações do projeto → Propriedades do script**, cadastrar `APP_ENV=QA`, `DRIVE_ROOT_FOLDER_ID` com o ID da pasta QA e `CLOUDFLARE_UPLOAD_SECRET` com um segredo exclusivo. O segredo não deve ser enviado pelo chat ou salvo no Git.
+5. No editor, selecionar e executar manualmente `validarConfiguracaoDrive_`. O resultado esperado é `valido: true`, ambiente `QA` e nome da raiz `ITMR-QA-ANEXOS`. Se falhar, não publicar.
+6. Conferir manualmente as permissões da raiz QA e garantir que ela não compartilha arquivos reais nem herda permissões de pastas de produção.
+7. Somente quando o Worker QA e os secrets estiverem prontos, usar **Implantar → Nova implantação → App da Web** no projeto QA. A URL publicada deve ser configurada como `GAS_WEBAPP_URL` no Worker QA. Não alterar a implantação de produção.
+8. Se o Worker precisar chamar o Web App sem autenticação Google interativa, a configuração de acesso da implantação deve permitir a chamada externa; manter a proteção da ação interna pelo segredo exclusivo e validar que o projeto publicado é o QA. Não tornar o projeto de produção mais permissivo.
+9. Após publicar, copiar apenas a URL do Web App QA para a configuração do Worker QA. Nunca copiar o segredo para o repositório.
+
+**Ponto de parada para o proprietário:** quando o código estiver pronto e os recursos QA criados, vou avisar que chegou a etapa de publicar manualmente o Apps Script e fornecer a sequência exata. Não publicar agora nem atualizar a implantação de produção.
