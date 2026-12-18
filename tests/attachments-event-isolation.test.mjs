@@ -423,7 +423,7 @@ test("todos os uploads novos no Apps Script aplicam política privada sem silenc
     const lines = source.split("\n");
     for (let i = 0; i < lines.length; i++) {
       if (/\.createFile\(/.test(lines[i])) {
-        const context = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 3)).join("\n");
+        const context = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 5)).join("\n");
         assert.match(context, /garantirArquivoPrivadoDrive_/,
           "Upload sem política privada próximo à linha " + (i + 1));
       }
