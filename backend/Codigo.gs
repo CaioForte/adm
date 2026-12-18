@@ -5595,7 +5595,8 @@ function listarArquivosDrive_(
        * Mantemos o arquivo PRIVADO e entregamos ao admin
        * somente pela rota autenticada do Web App.
        */
-      garantirArquivoPrivadoDrive_(file);
+      // Listagem não altera permissões de arquivos existentes. A privacidade
+      // de anexos legados depende da revisão manual da raiz e das pastas herdadas.
 
       const url =
         token
