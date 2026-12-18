@@ -488,16 +488,19 @@ test("rotas de anexos não removem fisicamente arquivos do Google Drive", () => 
 
 test("uploads no Drive: timeout ou resposta inválida são tratados como resultado indeterminado, sem retry automático", () => {
   const expense = asyncFunctionSource(worker, "uploadAnexoDespesaViaDrive");
+  assert.match(expense, /if \(!upstream\.ok \|\| !result\.sucesso\) throw new Error/);
   assert.match(expense, /uploadDriveIndeterminado:true/);
   assert.match(expense, /conferirPastaAntesDeReenviar:true/);
   assert.match(expense, /Confira a pasta desta despesa antes de tentar novamente/);
 
   const sponsorship = asyncFunctionSource(worker, "uploadAnexoPatrocinioViaDrive");
+  assert.match(sponsorship, /!upstream\.ok \|\| !result\.sucesso \|\| !result\.dados\?\.fileId\) throw new Error/);
   assert.match(sponsorship, /resultado do upload é indeterminado/);
   assert.match(sponsorship, /uploadDriveIndeterminado:true/);
   assert.match(sponsorship, /conferirPastaAntesDeReenviar:true/);
 
   const checklist = asyncFunctionSource(worker, "gerenciarExecucaoChecklist");
+  assert.match(checklist, /!upstream\.ok \|\| !result\.sucesso \|\| !result\.dados\?\.fileId\) throw new Error/);
   assert.match(checklist, /resultado do upload é indeterminado/);
   assert.match(checklist, /uploadDriveIndeterminado:true/);
   assert.match(checklist, /conferirPastaAntesDeReenviar:true/);
