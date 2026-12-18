@@ -3160,18 +3160,19 @@ case "uploadChecklistAttachmentWorker": {
 case "getChecklistAttachmentWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
-  const fileId = String(body.fileId || "").trim();
-  if (!fileId) throw new Error("Arquivo não informado.");
-  const file = DriveApp.getFileById(fileId);
-  const blob = file.getBlob();
-  const bytes = blob.getBytes();
-  return resposta_(true, {nome:file.getName(),mimeType:blob.getContentType() || file.getMimeType() || "application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)});
+  return resposta_(true, obterAnexoChecklistWorker_(body));
 }
 
 case "uploadAnexoDespesaWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
   return resposta_(true, uploadAnexoDespesa_(body, true));
+}
+
+case "getExpensePaymentAttachmentWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, obterAnexoDespesaWorker_(body));
 }
 
 case "getExpenseFileWorker": {
@@ -5284,7 +5285,7 @@ function uploadAnexoInscricaoViaWorker_(body) {
   const mimeType = String(body.mimeType || "application/octet-stream").trim();
   const base64 = String(body.arquivoBase64 || "").trim();
   const tipo = String(body.tipoDocumento || "DOCUMENTO").trim().toUpperCase();
-  if (!["MTB2026", "TRAIL2026"].includes(evento) || !numero || !base64) throw new Error("Dados do documento da inscrição inválidos.");
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !numero || !base64) throw new Error("Dados do documento da inscrição inválidos.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const folder = obterPastaInscricaoWorker_(evento, numero, true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
