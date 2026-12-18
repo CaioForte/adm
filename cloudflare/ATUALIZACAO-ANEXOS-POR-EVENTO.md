@@ -87,3 +87,11 @@ As respostas administrativas de despesas e patrocínios não expõem mais os cam
 - Percursos: se o GPX for criado no Drive e a atualização do vínculo em `routes` falhar, o Worker informa o ID do arquivo preservado e o percurso.
 - Essas informações ajudam na reconciliação manual, mas não substituem uma rotina de inventário de órfãos. Não há exclusão automática, nem tentativa de compensação destrutiva.
 - Respostas perdidas, timeout após o Drive criar o arquivo ou resposta inválida do Apps Script ainda podem exigir conferência manual da pasta individual do registro. Nenhuma operação automática de varredura ou movimentação foi criada.
+
+
+## Proteções adicionais da auditoria
+
+- A migration de anexos de patrocínio usa `ON DELETE RESTRICT` tanto para o recebimento quanto para o evento. Assim, o D1 não apaga metadados de anexos em cascata caso tentem excluir o evento.
+- Despesas: a exclusão verifica primeiro os vínculos existentes em `expense_payment_attachments` no D1 e bloqueia a operação se houver comprovantes associados. Depois, também verifica a pasta individual no Google Drive; se a consulta falhar, a exclusão é bloqueada.
+- Inscrições: se o upload terminar no Drive, mas a gravação do vínculo no D1 falhar, o Worker informa o ID preservado para reconciliação manual.
+- O fluxo legado de upload de inscrição não retorna mais URL direta do Drive e exige o código do evento; não assume MTB2026 como padrão.
