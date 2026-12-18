@@ -47,3 +47,13 @@ Os nomes de evento são validados por formato e o vínculo real do evento é con
 6. Testar upload, listagem, visualização, download, remoção e isolamento entre eventos/lançamentos.
 
 Nenhuma publicação ou execução da migração D1 é feita por esta branch.
+
+## Proteção contra exclusão com anexos
+
+- Despesas: antes de excluir, o Worker consulta o Apps Script, que verifica os arquivos existentes na pasta individual da despesa no Google Drive. Se houver anexos, se a consulta falhar ou se a integração não estiver configurada, a exclusão é bloqueada. A verificação também respeita o acesso do administrador ao evento.
+- Patrocínios: a exclusão do recebimento é bloqueada quando há anexos na tabela nova ou comprovante legado vinculado (proof_file_id/proof_url). Nenhum arquivo é apagado.
+- Checklist: a gestão existente arquiva e reativa checklists; não há exclusão física de checklist/item no fluxo revisado. Os anexos permanecem associados ao item.
+- Inscrições: não foi identificado endpoint administrativo de exclusão de inscrição no Worker revisado; o fluxo de compensação que remove documentos do D1 ocorre apenas quando o cadastro falha durante a própria criação. Não foi criada exclusão nova.
+- Percursos: a remoção/substituição do GPX continua sendo uma operação explícita do arquivo do percurso, com validação de evento e ID do percurso. Ela não exclui o registro do percurso.
+
+A política é preservar os arquivos: nenhum bloqueio de exclusão move ou apaga documentos. Registros com anexos devem ser arquivados ou tratados por procedimento seguro antes de qualquer remoção definitiva.
