@@ -3788,11 +3788,11 @@ async function gerenciarArquivoGpxPercurso(request, env) {
     if(action==="remove"||action==="remover"){
       const oldRef=String(route.gpx_object_key||"");
       await env.DB.prepare("UPDATE routes SET gpx_object_key=NULL,gpx_file_name=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(routeId,evento).run();
-      if(oldRef.startsWith("drive:")) {
-        try { await chamarGasPercurso(env,{action:"deleteRouteGpxWorker",fileId:oldRef.slice(6),eventId:evento,routeId}); }
-        catch(err){ console.error("Não foi possível remover o GPX antigo do Drive:",err?.message||String(err)); }
-      }
-      return resposta({sucesso:true,mensagem:"Arquivo GPX removido do percurso.",dados:{routeId}});
+      return resposta({
+        sucesso:true,
+        mensagem:"GPX desvinculado do percurso. O arquivo original foi preservado no Google Drive.",
+        dados:{routeId,arquivoPreservado:oldRef.startsWith("drive:")}
+      });
     }
     if(action!=="upload"&&action!=="replace") return resposta({sucesso:false,mensagem:"Ação de arquivo GPX inválida."},400);
     const fileName=String(body.fileName||"").trim(), base64=String(body.fileBase64||"").trim();
@@ -3807,8 +3807,8 @@ async function gerenciarArquivoGpxPercurso(request, env) {
     const oldRef=String(route.gpx_object_key||"");
     await env.DB.prepare("UPDATE routes SET gpx_object_key=?,gpx_file_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind("drive:"+uploaded.fileId,String(uploaded.nome||fileName),routeId,evento).run();
     if(oldRef.startsWith("drive:")&&oldRef.slice(6)!==uploaded.fileId){
-      try{await chamarGasPercurso(env,{action:"deleteRouteGpxWorker",fileId:oldRef.slice(6),eventId:evento,routeId});}
-      catch(err){console.error("GPX anterior permaneceu no Drive após substituição:",err?.message||String(err));}
+      // A versão anterior permanece na pasta do percurso para evitar perda de documentos.
+      console.info("GPX anterior preservado no Drive após substituição:", {evento,routeId,fileId:oldRef.slice(6)});
     }
     return resposta({sucesso:true,mensagem:"Arquivo GPX enviado com sucesso.",dados:{routeId,nomeArquivo:uploaded.nome||fileName}});
   }catch(error){
