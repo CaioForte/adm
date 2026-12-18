@@ -1977,14 +1977,13 @@ function uploadAnexoChecklist_(body) {
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const bytes = Utilities.base64Decode(base64);
   if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O anexo deve ter no máximo 5 MB.");
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const getOrCreateFolder = (parent, folderName) => {
-    const folders = parent.getFoldersByName(folderName);
-    return folders.hasNext() ? folders.next() : parent.createFolder(folderName);
-  };
-  const eventFolder = getOrCreateFolder(root, "CHECKLISTS-" + evento);
-  const checklistFolder = getOrCreateFolder(eventFolder, "CHECKLIST-" + checklistId);
-  const itemFolder = getOrCreateFolder(checklistFolder, "ITEM-" + itemId);
+  const checklistFolder = obterPastaEventoModuloRegistro_(
+    evento, "CHECKLIST", "Checklist-" + String(checklistId).padStart(3, "0"), true
+  );
+  const itemFolder = (function(parent, name) {
+    const folders = parent.getFoldersByName(name);
+    return folders.hasNext() ? folders.next() : parent.createFolder(name);
+  })(checklistFolder, "Item-" + String(itemId).padStart(3, "0"));
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const nomeFinal = "ANEXO-CHECKLIST-" + checklistId + "-ITEM-" + itemId + "-" + Date.now() + extensao;
   const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
@@ -1994,20 +1993,32 @@ function uploadAnexoChecklist_(body) {
 
 function uploadAnexoPatrocinio_(body) {
   const evento = String(body.evento || "").trim().toUpperCase();
+  const recebimentoId = String(body.recebimentoId || "").trim();
   const nomeOriginal = String(body.nome || "comprovante").trim();
   const mimeType = String(body.mimeType || "application/octet-stream").trim().toLowerCase();
   const base64 = String(body.arquivoBase64 || "").trim();
-  if (!evento || evento.length > 100) throw new Error("Evento inválido.");
+  if (!evento || evento.length > 100 || !recebimentoId) throw new Error("Evento ou recebimento inválido.");
   if (!base64) throw new Error("Arquivo não informado.");
   if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) throw new Error("Formato não permitido. Envie PDF, JPG ou PNG.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const nomePasta = "PATROCINIOS-" + evento;
-  const pastas = root.getFoldersByName(nomePasta);
-  const pasta = pastas.hasNext() ? pastas.next() : root.createFolder(nomePasta);
+  const bytes = Utilities.base64Decode(base64);
+  if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O anexo deve ter no máximo 5 MB.");
+  const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + recebimentoId, true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
-  const nomeFinal = "COMPROVANTE-PATROCINIO-" + Date.now() + extensao;
-  const blob = Utilities.newBlob(Utilities.base64Decode(base64), mimeType, nomeFinal);
+  const nomeFinal = "ANEXO-PATROCINIO-" + Date.now() + extensao;
+  const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
   const file = pasta.createFile(blob);
-  return { fileId:file.getId(), nome:file.getName(), mimeType:file.getMimeType(), tamanho:file.getSize(), url:"https://drive.google.com/file/d/" + file.getId() + "/view" };
+  return { fileId:file.getId(), nome:file.getName(), mimeType:file.getMimeType(), tamanho:file.getSize() };
+}
+function obterAnexoPatrocinioWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const recebimentoId = String(body.recebimentoId || "").trim();
+  const fileId = String(body.fileId || "").trim();
+  if (!evento || !recebimentoId || !fileId) throw new Error("Evento, recebimento e arquivo são obrigatórios.");
+  const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + recebimentoId, false);
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo não pertence ao recebimento informado.");
+  const blob = arquivo.getBlob();
+  const bytes = blob.getBytes();
+  return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
 }
