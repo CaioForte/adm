@@ -32,6 +32,11 @@ Os nomes de evento são validados por formato e o vínculo real do evento é con
 - Percurso: cada percurso possui uma pasta identificada por seu ID estável; o GPX só pode ser lido ou removido se estiver dentro da pasta do percurso indicado.
 - Checklist: pasta do checklist e subpasta por item; anexos continuam vinculados ao item individual.
 
+## Privacidade e compatibilidade
+
+- Documentos de inscrição são privados no Drive. A visualização administrativa ocorre pela rota autenticada do Apps Script; uploads novos não concedem acesso público por link.
+- A leitura de comprovantes legados de patrocínio permanece temporariamente compatível com os registros já gravados no D1. Novos comprovantes usam a pasta individual e a tabela de anexos.
+
 ## Migração e publicação
 
 1. Não mover nem excluir pastas antigas automaticamente. A organização antiga permanece no Drive para movimentação manual.
