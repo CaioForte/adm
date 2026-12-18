@@ -834,9 +834,21 @@ async function gerenciarExecucaoChecklist(request, env) {
     const attachmentId = crypto.randomUUID();
     // A coluna r2_key foi mantida para compatibilidade com a migração já aplicada; agora armazena drive:<fileId>.
     const storageRef = `drive:${result.dados.fileId}`;
-    const historyId = await audit(item.checklist_item_id,"attachment_added",`Anexo adicionado: ${fileName}`);
-    await env.DB.prepare(`INSERT INTO checklist_attachments (attachment_id,checklist_id,checklist_item_id,event_id,r2_key,file_name,mime_type,file_size,uploaded_by,uploaded_by_name,history_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`).bind(attachmentId,checklistId,item.checklist_item_id,checklist.event_id,storageRef,fileName,mime,bytes.length,actorId,actorName,historyId).run();
-    return resposta({sucesso:true,mensagem:"Anexo enviado ao Google Drive.",dados:{attachment_id:attachmentId}});
+    try {
+      const historyId = await audit(item.checklist_item_id,"attachment_added",`Anexo adicionado: ${fileName}`);
+      await env.DB.prepare(`INSERT INTO checklist_attachments (attachment_id,checklist_id,checklist_item_id,event_id,r2_key,file_name,mime_type,file_size,uploaded_by,uploaded_by_name,history_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`).bind(attachmentId,checklistId,item.checklist_item_id,checklist.event_id,storageRef,fileName,mime,bytes.length,actorId,actorName,historyId).run();
+      return resposta({sucesso:true,mensagem:"Anexo enviado ao Google Drive.",dados:{attachment_id:attachmentId}});
+    } catch (error) {
+      console.error("ANEXO DE CHECKLIST ENVIADO AO DRIVE, MAS SEM VÍNCULO NO D1:", {
+        evento: checklist.event_id, checklistId, itemId: item.checklist_item_id,
+        fileId: result.dados.fileId, nome: fileName, erro: error?.message || String(error)
+      });
+      return resposta({
+        sucesso:false,
+        mensagem:"O arquivo foi enviado ao Google Drive, mas não foi possível registrar o vínculo no banco. O arquivo foi preservado; encaminhe o ID abaixo para regularização administrativa.",
+        dados:{arquivoPreservado:true,fileId:result.dados.fileId,evento:checklist.event_id,checklistId,itemId:item.checklist_item_id,nome:fileName}
+      },500);
+    }
   }
   return resposta({sucesso:false,mensagem:"Ação de checklist inválida."},400);
 }
@@ -2028,6 +2040,7 @@ async function cadastrarInscricaoD1(request, env) {
 
   const pairId = categoriaDupla ? body.__pairId : null;
   const idsCriados = [];
+  const arquivosDriveCriados = [];
 
   try {
     // Reserva uma placa-base para a dupla ou uma placa para o atleta individual.
@@ -2152,6 +2165,14 @@ async function cadastrarInscricaoD1(request, env) {
           },
           numeroInscricao
         );
+        // Registra imediatamente o ID retornado pelo Drive, antes de tentar gravar o vínculo no D1.
+        arquivosDriveCriados.push({
+          fileId: salvo.fileId,
+          evento,
+          numeroInscricao,
+          tipo: String(doc.tipo || "DOCUMENTO").toUpperCase(),
+          nome: salvo.nome || doc.nome || "documento"
+        });
 
         await env.DB.prepare(`
           INSERT INTO registration_documents (
@@ -2275,20 +2296,30 @@ async function cadastrarInscricaoD1(request, env) {
 
     console.error(
       "ERRO AO CADASTRAR INSCRIÇÃO D1:",
-      error?.message || String(error)
+      error?.message || String(error),
+      arquivosDriveCriados.length
+        ? { arquivosDrivePreservados: arquivosDriveCriados }
+        : ""
     );
 
     const mensagemErro = error?.message || String(error);
+    const dadosArquivosPreservados = arquivosDriveCriados.length
+      ? { arquivosDrivePreservados: arquivosDriveCriados }
+      : undefined;
     if (/UNIQUE constraint failed:\s*registrations\.event_id\s*,\s*registrations\.cpf_normalized/i.test(mensagemErro)) {
       return resposta({
         sucesso: false,
-        mensagem: "Um dos CPFs informados já possui inscrição neste evento."
+        mensagem: "Um dos CPFs informados já possui inscrição neste evento." +
+          (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive e precisam de conferência administrativa." : ""),
+        dados: dadosArquivosPreservados
       }, 409);
     }
 
     return resposta({
       sucesso: false,
-      mensagem: mensagemErro || "Não foi possível cadastrar a inscrição."
+      mensagem: (mensagemErro || "Não foi possível cadastrar a inscrição.") +
+        (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive; confira os IDs retornados para regularizar os vínculos." : ""),
+      dados: dadosArquivosPreservados
     }, 500);
   }
 }
@@ -4260,8 +4291,14 @@ async function vincularAnexoPagamento(env, body) {
     await env.DB.prepare(`INSERT INTO expense_payment_attachments (id,payment_id,drive_file_id,file_name,description,drive_url) VALUES (?,?,?,?,?,?)`).bind(id,paymentId,fileId,fileName,description,url||null).run();
     return resposta({sucesso:true,dados:{id,paymentId,fileId,nome:fileName,descricao:description,url}});
   } catch(e) {
-    console.error("ERRO AO VINCULAR ANEXO:",e?.message||String(e));
-    return resposta({sucesso:false,mensagem:"Arquivo foi enviado ao Drive, mas não foi possível registrar sua descrição no banco."},500);
+    console.error("ERRO AO VINCULAR ANEXO. ARQUIVO PRESERVADO NO DRIVE:",{
+      erro:e?.message||String(e),evento,paymentId,fileId,fileName
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:"Arquivo enviado ao Drive, mas o vínculo não foi registrado no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa.",
+      dados:{arquivoPreservado:true,evento,paymentId,fileId,nome:fileName}
+    },500);
   }
 }
 
@@ -4280,18 +4317,29 @@ async function uploadAnexoPatrocinioViaDrive(env, body) {
   if (!["application/pdf","image/jpeg","image/png"].includes(mimeType)) return resposta({sucesso:false,mensagem:"Formato não permitido. Envie PDF, JPG ou PNG."},400);
   if (arquivoBase64.length > 7 * 1024 * 1024) return resposta({sucesso:false,mensagem:"Arquivo muito grande. O limite é de 5 MB."},400);
   const payload = {action:"uploadAnexoPatrocinioWorker",internalSecret:env.GAS_UPLOAD_SECRET,evento,recebimentoId,numeroRecebimento:Number(recebimento.receipt_number),nome,mimeType,arquivoBase64};
+  let arquivoDrive = null;
   try {
     const upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow"});
     const raw = await upstream.text(); let result;
     try { result = JSON.parse(raw); } catch (_) { return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida."},502); }
     if (!upstream.ok || !result.sucesso || !result.dados?.fileId) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível enviar o comprovante ao Google Drive."},502);
+    arquivoDrive = result.dados;
     const attachmentId = crypto.randomUUID();
     await env.DB.prepare("INSERT INTO sponsorship_receipt_attachments (attachment_id,receipt_id,event_id,drive_file_id,file_name,mime_type,file_size,uploaded_by,created_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)")
       .bind(attachmentId,recebimentoId,evento,result.dados.fileId,nome,mimeType,Number(result.dados.tamanho||0),admin.id||null).run();
     return resposta({sucesso:true,dados:{...result.dados,attachment_id:attachmentId}});
   } catch(error) {
-    console.error("ERRO NO UPLOAD DO COMPROVANTE DE PATROCÍNIO:",error?.message||String(error));
-    return resposta({sucesso:false,mensagem:"Falha na comunicação com o Google Drive."},502);
+    console.error("ERRO NO UPLOAD DO COMPROVANTE DE PATROCÍNIO:",{
+      erro:error?.message||String(error),
+      arquivoDrivePreservado:arquivoDrive ? {evento,recebimentoId,fileId:arquivoDrive.fileId,nome:arquivoDrive.nome||nome} : null
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:arquivoDrive
+        ? "O comprovante foi enviado ao Google Drive, mas não foi possível registrar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
+        : "Falha na comunicação com o Google Drive.",
+      dados:arquivoDrive ? {arquivoPreservado:true,eventId:evento,recebimentoId,fileId:arquivoDrive.fileId,nome:arquivoDrive.nome||nome} : undefined
+    },502);
   }
 }
 
