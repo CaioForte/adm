@@ -3181,20 +3181,10 @@ case "getExpensePaymentAttachmentWorker": {
   return resposta_(true, obterAnexoDespesaWorker_(body));
 }
 
-case "getExpenseFileWorker": {
+case "getLegacySponsorshipAttachmentWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
-  const fileId = String(body.fileId || "").trim();
-  if (!fileId) throw new Error("Arquivo não informado.");
-  const file = DriveApp.getFileById(fileId);
-  const blob = file.getBlob();
-  const bytes = blob.getBytes();
-  return resposta_(true, {
-    nome: file.getName(),
-    mimeType: blob.getContentType() || file.getMimeType() || "application/octet-stream",
-    tamanho: bytes.length,
-    base64: Utilities.base64Encode(bytes)
-  });
+  return resposta_(true, obterAnexoPatrocinioLegadoWorker_(body));
 }
 
 case "uploadRouteGpxWorker": {
