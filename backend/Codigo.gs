@@ -5607,12 +5607,18 @@ function listarArquivosDrive_(
   } catch (err) {
 
     console.log(
-      'Erro ao listar arquivos: ' +
+      'Erro ao listar arquivos da inscrição ' +
+      String(id || '') +
+      ' no evento ' +
+      String(evento || '') +
+      ': ' +
       err.message
     );
 
-
-    return [];
+    throw new Error(
+      'Não foi possível listar os anexos da inscrição. Verifique a configuração e o acesso ao Google Drive. Detalhes: ' +
+      err.message
+    );
   }
 }
 
