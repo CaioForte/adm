@@ -279,3 +279,12 @@ test("validador Apps Script reconhece bytes assinados e rejeita conteúdo incomp
   assert.throws(() => validate([0x25,0x50,0x44,0x46,0x2D],"image/png"));
   assert.throws(() => validate([],"application/pdf"));
 });
+
+
+test("upload legado do painel também valida MIME, tamanho e assinatura antes de gravar no Drive", () => {
+  const legacy = functionSource(codigo, "uploadArquivo_");
+  assert.match(legacy, /validarAssinaturaArquivo_\(bytes,mimeType\)/);
+  assert.match(legacy, /application\/pdf/);
+  assert.match(legacy, /image\/webp/);
+  assert.doesNotMatch(legacy, /evento \|\| ['"]MTB2026['"]/);
+});
