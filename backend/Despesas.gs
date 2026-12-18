@@ -1283,33 +1283,10 @@ function visualizarAnexoDespesa_(
      LOCALIZA A PASTA DA DESPESA
      ===================================================== */
 
-  const root =
-    DriveApp.getFolderById(
-      DRIVE_ROOT_FOLDER_ID
-    );
-
-
-  const folderName =
-    "DESPESA-" +
-    String(numero)
-      .padStart(3, "0");
-
-
-  const folders =
-    root.getFoldersByName(
-      folderName
-    );
-
-
-  if (!folders.hasNext()) {
-    throw new Error(
-      "Pasta da despesa não encontrada."
-    );
-  }
-
-
-  const folder =
-    folders.next();
+  const folder = obterPastaEventoModuloRegistro_(
+    evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false
+  );
+  if (!folder) throw new Error("Pasta da despesa não encontrada.");
 
 
   /* =====================================================
