@@ -5109,7 +5109,7 @@ function validarInscricao_(token, id) {
    ===================================================== */
 function obterPastaEventoModuloRegistro_(evento, modulo, registro, criar) {
   const eventoSeguro = String(evento || "").trim().toUpperCase();
-  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínios", PERCURSO:"Percurso", CHECKLIST:"Checklist" };
+  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínio", PERCURSO:"Percurso", CHECKLIST:"Checklist" };
   const moduloSeguro = String(modulo || "").trim().toUpperCase();
   const registroSeguro = String(registro || "").trim();
   if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para armazenamento do anexo.");
