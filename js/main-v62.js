@@ -7116,6 +7116,17 @@ document.getElementById("detailExpenseAttachments")?.addEventListener("click", e
   visualizarComprovanteDespesa_(botao);
 });
 
+document.getElementById("detailExpensePaymentHistory")?.addEventListener("click", event => {
+  const botao = event.target.closest("[data-expense-file]");
+  if (!botao) return;
+  const numero = Number(botao.dataset.expenseNumber || 0);
+  if (!Number.isSafeInteger(numero) || numero < 1) {
+    notificar("warning", "DESPESA INVÁLIDA", "O número desta despesa não foi identificado. Feche os detalhes e abra novamente.");
+    return;
+  }
+  visualizarComprovanteDespesa_(botao);
+});
+
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") fecharModalComprovanteDespesa_();
 });
