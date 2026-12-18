@@ -4604,6 +4604,18 @@ async function responderAssistentePublico(request, env) {
     if (!mensagem) return resposta({ sucesso: false, mensagem: "Digite sua dúvida para continuar." }, 400);
     if (mensagem.length < 2) return resposta({ sucesso: false, mensagem: "Digite uma dúvida um pouco mais completa." }, 400);
 
+    // Pedidos para criar/gerar o avatar recebem o link direto do gerador.
+    const pedeCriarAvatar =
+      /\\b(?:criar|fazer|gerar|montar)\\b.{0,35}\\b(?:meu|minha|um|uma)?\\s*avatar\\b/i.test(mensagem) ||
+      /\\b(?:quero|gostaria de|preciso de)\\b.{0,35}\\bavatar\\b/i.test(mensagem) ||
+      /\\b(?:link|p[aá]gina)\\b.{0,25}\\b(?:do|para o)\\s+avatar\\b/i.test(mensagem);
+    if (pedeCriarAvatar) {
+      return resposta({
+        sucesso: true,
+        resposta: "Você pode criar seu avatar de Atleta Confirmado no portal! Acesse [CRIAR MEU AVATAR](https://itaitinga-mtb-inscricoes.pages.dev/avatar.html), escolha sua foto, ajuste o enquadramento na moldura e baixe a imagem. O processamento é feito no próprio navegador."
+      });
+    }
+
     // Pedidos de nova inscrição recebem o atalho direto para a seção do formulário.
     // Não confundir com dúvidas sobre inscrições já realizadas.
     const pedeNovaInscricao =
