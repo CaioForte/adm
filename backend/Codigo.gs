@@ -3181,6 +3181,12 @@ case "getExpensePaymentAttachmentWorker": {
   return resposta_(true, obterAnexoDespesaWorker_(body));
 }
 
+case "checkExpenseAttachmentWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, verificarAnexoDespesaWorker_(body));
+}
+
 case "getLegacySponsorshipAttachmentWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
