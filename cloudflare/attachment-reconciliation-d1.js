@@ -1,0 +1,126 @@
+/**
+ * Consultas D1 estritamente somente leitura para inventário de anexos.
+ * O chamador deve executar somente em D1 QA isolado, após validar APP_ENV.
+ * Não há endpoint, credenciais ou acesso a banco neste módulo.
+ */
+const READ_ONLY_SQL = Object.freeze({
+  registrations: `
+    SELECT r.event_id AS eventId,
+           'INSCRICOES' AS module,
+           'Inscrição-' || printf('%03d', CAST(r.registration_number AS INTEGER)) AS recordId,
+           substr(d.object_key, 7) AS fileId,
+           d.file_name AS fileName
+    FROM registration_documents d
+    INNER JOIN registrations r ON r.id = d.registration_id
+    WHERE r.event_id = ? AND d.object_key LIKE 'drive:%'
+    ORDER BY r.registration_number, d.created_at, d.id
+  `,
+  expenses: `
+    SELECT e.event_id AS eventId,
+           'DESPESAS' AS module,
+           'Despesa-' || printf('%03d', e.expense_number) AS recordId,
+           a.drive_file_id AS fileId,
+           a.file_name AS fileName
+    FROM expense_payment_attachments a
+    INNER JOIN expense_payments p ON p.id = a.payment_id
+    INNER JOIN expenses e ON e.id = p.expense_id
+    WHERE e.event_id = ?
+    ORDER BY e.expense_number, p.created_at, a.created_at, a.drive_file_id
+  `,
+  sponsorships: `
+    SELECT r.event_id AS eventId,
+           'PATROCINIOS' AS module,
+           'Patrocínio-' || printf('%03d', r.receipt_number) AS recordId,
+           a.drive_file_id AS fileId,
+           a.file_name AS fileName
+    FROM sponsorship_receipt_attachments a
+    INNER JOIN sponsorship_receipts r
+      ON r.id = a.receipt_id AND r.event_id = a.event_id
+    WHERE r.event_id = ?
+    UNION ALL
+    SELECT r.event_id AS eventId,
+           'PATROCINIOS' AS module,
+           'Patrocínio-' || printf('%03d', r.receipt_number) AS recordId,
+           r.proof_file_id AS fileId,
+           COALESCE(r.proof_file_name, 'comprovante legado') AS fileName
+    FROM sponsorship_receipts r
+    WHERE r.event_id = ? AND r.proof_file_id IS NOT NULL AND TRIM(r.proof_file_id) <> ''
+  `,
+  routes: `
+    SELECT r.event_id AS eventId,
+           'PERCURSO' AS module,
+           'Percurso-' || r.id AS recordId,
+           substr(r.gpx_object_key, 7) AS fileId,
+           COALESCE(r.gpx_file_name, 'percurso.gpx') AS fileName
+    FROM routes r
+    WHERE r.event_id = ? AND r.gpx_object_key LIKE 'drive:%'
+  `,
+  checklist: `
+    SELECT a.event_id AS eventId,
+           'CHECKLIST' AS module,
+           'Checklist-' || printf('%03d', a.checklist_id) ||
+             '/Item-' || printf('%03d', a.checklist_item_id) AS recordId,
+           substr(a.r2_key, 7) AS fileId,
+           a.file_name AS fileName
+    FROM checklist_attachments a
+    INNER JOIN checklists c
+      ON c.checklist_id = a.checklist_id AND c.event_id = a.event_id
+    INNER JOIN checklist_items i
+      ON i.checklist_item_id = a.checklist_item_id AND i.checklist_id = a.checklist_id
+    WHERE a.event_id = ? AND a.r2_key LIKE 'drive:%'
+  `
+});
+
+const MODULES = Object.freeze(["registrations", "expenses", "sponsorships", "routes", "checklist"]);
+
+export function getAttachmentReconciliationQueries() {
+  return Object.freeze(Object.fromEntries(MODULES.map(name => [name, READ_ONLY_SQL[name]])));
+}
+
+/**
+ * Executa as consultas via uma interface D1 compatível com prepare/bind/all.
+ * Cada módulo é isolado: erro em qualquer consulta rejeita o inventário completo.
+ * O retorno não é considerado relatório completo se houver consulta faltante.
+ */
+export async function collectD1AttachmentInventory(db, eventId) {
+  const event = String(eventId ?? "").trim().toUpperCase();
+  if (!event || !/^[A-Z0-9_-]{1,100}$/.test(event)) throw new TypeError("eventId inválido.");
+  if (!db || typeof db.prepare !== "function") throw new TypeError("Conexão D1 inválida.");
+
+  const links = [];
+  const completedModules = [];
+  for (const moduleName of MODULES) {
+    const sql = READ_ONLY_SQL[moduleName];
+    if (!/^\s*(SELECT|WITH)\b/i.test(sql) || /\b(INSERT|UPDATE|DELETE|REPLACE|ALTER|DROP|CREATE)\b/i.test(sql)) {
+      throw new Error("Consulta não somente leitura: " + moduleName);
+    }
+    const statement = db.prepare(sql);
+    const result = moduleName === "sponsorships"
+      ? await statement.bind(event, event).all()
+      : await statement.bind(event).all();
+    if (!result || !Array.isArray(result.results)) {
+      throw new Error("Resposta D1 incompleta no módulo " + moduleName + ".");
+    }
+    for (const row of result.results) {
+      const fileId = String(row.fileId ?? "").trim();
+      if (!fileId) throw new Error("fileId vazio no inventário D1: " + moduleName + ".");
+      links.push({
+        eventId: String(row.eventId ?? "").trim().toUpperCase(),
+        module: String(row.module ?? "").trim().toUpperCase(),
+        recordId: String(row.recordId ?? "").trim(),
+        fileId,
+        fileName: String(row.fileName ?? "").trim()
+      });
+    }
+    completedModules.push(moduleName);
+  }
+  if (completedModules.length !== MODULES.length) throw new Error("Inventário D1 incompleto.");
+  return Object.freeze({
+    eventId: event,
+    source: "D1",
+    readOnly: true,
+    complete: true,
+    completedModules: Object.freeze(completedModules),
+    links: Object.freeze(links)
+  });
+}
