@@ -3240,10 +3240,10 @@ case "uploadRouteGpxWorker": {
   return resposta_(true, uploadRouteGpxWorker_(body));
 }
 
-case "reconcileAttachmentInventoryQAWorker": {
+case "reconcileAttachmentInventoryWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
-  return resposta_(true, reconciliarInventarioAnexosQAWorker_(body));
+  return resposta_(true, reconciliarInventarioAnexosWorker_(body));
 }
 
 case "getRouteGpxWorker": {
@@ -8910,14 +8910,14 @@ function salvarConfiguracaoSiteArquivo_(token, dados) {
 
 
 /**
- * Inventário QA do Drive para reconciliação de anexos.
- * Somente leitura. Rejeita PRODUCAO antes de obter qualquer pasta.
+ * Inventário de produção do Drive para reconciliação de anexos.
+ * Somente leitura. Exige APP_ENV=PRODUCAO antes de obter qualquer pasta.
  * Pastas ausentes são marcadas como incompletas; duplicatas/limites geram erro.
  */
-function reconciliarInventarioAnexosQAWorker_(body) {
+function reconciliarInventarioAnexosWorker_(body) {
   const props = PropertiesService.getScriptProperties();
   const ambiente = String(props.getProperty("APP_ENV") || "").trim().toUpperCase();
-  if (ambiente !== "QA") throw new Error("A reconciliação de anexos só pode ser executada no Apps Script QA.");
+  if (ambiente !== "PRODUCAO") throw new Error("A reconciliação de anexos só pode ser executada no Apps Script de produção.");
   const evento = String(body.evento || "").trim().toUpperCase();
   if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido para inventário.");
   const raiz = obterRaizDriveConfigurada_();
@@ -8980,7 +8980,7 @@ function reconciliarInventarioAnexosQAWorker_(body) {
   const eventoFolder = children(raiz, evento);
   if (!eventoFolder) {
     Object.keys(modulos).forEach(key => moduleStatus[key] = { complete:false, reason:"Pasta do evento ausente." });
-    return { eventId:evento, source:"DRIVE_QA", readOnly:true, complete:false, modules:moduleStatus, driveFiles:[], anomalies };
+    return { eventId:evento, source:"DRIVE_PRODUCAO", readOnly:true, complete:false, modules:moduleStatus, driveFiles:[], anomalies };
   }
 
   for (const moduleName of Object.keys(modulos)) {
@@ -9011,7 +9011,7 @@ function reconciliarInventarioAnexosQAWorker_(body) {
   const complete = Object.keys(modulos).every(key => moduleStatus[key]?.complete === true);
   return {
     eventId:evento,
-    source:"DRIVE_QA",
+    source:"DRIVE_PRODUCAO",
     readOnly:true,
     complete,
     modules:moduleStatus,
