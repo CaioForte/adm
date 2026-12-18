@@ -5367,10 +5367,8 @@ function uploadArquivo_(
   }
 
 
-  const inscricao =
-    obterInscricaoPorId_(
-      id
-    );
+  const evento = String(body.evento || "MTB2026").trim().toUpperCase();
+  const inscricao = obterInscricaoPorId_(id, evento);
 
 
   if (!inscricao) {
@@ -5382,33 +5380,9 @@ function uploadArquivo_(
 
   try {
 
-    const root =
-      DriveApp.getFolderById(
-        DRIVE_ROOT_FOLDER_ID
-      );
-
-
-    const folderName =
-      'INSCRICAO-' +
-      String(id)
-        .padStart(
-          3,
-          '0'
-        );
-
-
-    const folders =
-      root.getFoldersByName(
-        folderName
-      );
-
-
-    const folder =
-      folders.hasNext()
-        ? folders.next()
-        : root.createFolder(
-            folderName
-          );
+    const folder = obterPastaEventoModuloRegistro_(
+      evento, "INSCRICOES", "Inscrição-" + String(id).padStart(3, "0"), true
+    );
 
 
     const extensao =
@@ -5546,34 +5520,10 @@ function listarArquivosDrive_(
 
   try {
 
-    const root =
-      DriveApp.getFolderById(
-        DRIVE_ROOT_FOLDER_ID
-      );
-
-
-    const folderName =
-      'INSCRICAO-' +
-      String(id)
-        .padStart(
-          3,
-          '0'
-        );
-
-
-    const folders =
-      root.getFoldersByName(
-        folderName
-      );
-
-
-    if (!folders.hasNext()) {
-      return [];
-    }
-
-
-    const folder =
-      folders.next();
+    const folder = obterPastaEventoModuloRegistro_(
+      evento, "INSCRICOES", "Inscrição-" + String(id).padStart(3, "0"), false
+    );
+    if (!folder) return [];
 
 
     const files =
@@ -5765,37 +5715,10 @@ function visualizarArquivoDrive_(
      * 3. Localiza a pasta correta.
      */
 
-    const root =
-      DriveApp.getFolderById(
-        DRIVE_ROOT_FOLDER_ID
-      );
-
-
-    const folderName =
-      'INSCRICAO-' +
-      String(inscricaoId)
-        .padStart(
-          3,
-          '0'
-        );
-
-
-    const folders =
-      root.getFoldersByName(
-        folderName
-      );
-
-
-    if (!folders.hasNext()) {
-
-      return paginaArquivoErro_(
-        'Pasta da inscrição não encontrada.'
-      );
-    }
-
-
-    const folder =
-      folders.next();
+    const folder = obterPastaEventoModuloRegistro_(
+      evento, "INSCRICOES", "Inscrição-" + String(inscricaoId).padStart(3, "0"), false
+    );
+    if (!folder) return paginaArquivoErro_('Pasta da inscrição não encontrada.');
 
 
     /*
@@ -7220,7 +7143,7 @@ function obterRotuloDocumentoCategoria_(codigo) {
 }
 
 
-function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosObrigatorios, documentosRecebidos) {
+function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosObrigatorios, documentosRecebidos, evento) {
 
   const obrigatorios = normalizarDocumentosCategoria_(documentosObrigatorios);
 
@@ -7278,10 +7201,9 @@ function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosOb
     };
   });
 
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const folderName = 'INSCRICAO-' + String(numeroInscricao).padStart(3, '0');
-  const folders = root.getFoldersByName(folderName);
-  const folder = folders.hasNext() ? folders.next() : root.createFolder(folderName);
+  const folder = obterPastaEventoModuloRegistro_(
+    evento, "INSCRICOES", "Inscrição-" + String(numeroInscricao).padStart(3, "0"), true
+  );
   const criados = [];
 
   try {
@@ -7368,15 +7290,7 @@ function cadastrarInscricaoPublica_(body) {
       .toUpperCase();
 
 
-  if (
-    evento !== 'MTB2026' &&
-    evento !== 'TRAIL2026'
-  ) {
-
-    throw new Error(
-      'Evento inválido.'
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error('Evento inválido.');
 
 
   /* =================================================
@@ -7643,26 +7557,10 @@ function cadastrarInscricaoPublica_(body) {
   let maiorNumero = 0;
 
 
-  for (
-    let i = 1;
-    i < dados.length;
-    i++
-  ) {
-
-    const numero =
-      Number(
-        dados[i][0]
-      );
-
-
-    if (
-      isFinite(numero) &&
-      numero > maiorNumero
-    ) {
-
-      maiorNumero =
-        numero;
-    }
+  for (let i = 1; i < dados.length; i++) {
+    const eventoLinha = String(dados[i][22] || "MTB2026").trim().toUpperCase();
+    const numero = Number(dados[i][0]);
+    if (eventoLinha === evento && isFinite(numero) && numero > maiorNumero) maiorNumero = numero;
   }
 
 
@@ -7687,7 +7585,8 @@ function cadastrarInscricaoPublica_(body) {
         cpf: cpfNumeros
       },
       documentosObrigatoriosCategoria,
-      documentosRecebidos
+      documentosRecebidos,
+      evento
     );
 
 
