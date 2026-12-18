@@ -362,6 +362,7 @@ test("Apps Script: resolvedor da raiz bloqueia ambiente inválido, raiz ausente 
   assert.throws(() => execute({ APP_ENV: "STAGING", DRIVE_ROOT_FOLDER_ID: "qa-id" }), /Ambiente do Apps Script não configurado/);
   assert.throws(() => execute({ APP_ENV: "QA" }), /Raiz do Google Drive não configurada/);
   assert.throws(() => execute({ APP_ENV: "QA", DRIVE_ROOT_FOLDER_ID: "prod-id" }, "RAIZ-PRODUCAO"), /só pode utilizar a pasta raiz ITMR-QA-ANEXOS/);
+  assert.throws(() => execute({ APP_ENV: "PRODUCAO", DRIVE_ROOT_FOLDER_ID: "qa-id" }, "ITMR-QA-ANEXOS"), /PRODUCAO não pode utilizar a pasta raiz exclusiva de QA/);
   const qa = execute({ APP_ENV: "QA", DRIVE_ROOT_FOLDER_ID: "qa-id" });
   assert.equal(qa.requestedId, "qa-id");
   assert.equal(qa.value.getName(), "ITMR-QA-ANEXOS");
