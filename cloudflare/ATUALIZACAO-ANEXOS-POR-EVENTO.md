@@ -63,7 +63,7 @@ A política é preservar os arquivos: nenhum bloqueio de exclusão move ou apaga
 
 A tabela `sponsorship_receipt_attachments` usa chaves estrangeiras com `ON DELETE RESTRICT` para o recebimento e para o evento. Assim, mesmo que algum fluxo tente remover diretamente o recebimento ou o evento, o D1 impede a exclusão enquanto houver metadados de anexos vinculados. A proteção do Worker continua sendo a primeira barreira; a restrição do banco é uma segunda barreira contra exclusões acidentais.
 
-Comprovantes legados continuam sendo recuperados somente quando o `fileId` está associado ao recebimento no D1 e o administrador tem acesso ao evento. Como esses arquivos antigos podem estar fora da nova estrutura de pastas individuais, a leitura legada não faz a mesma verificação física de pasta que os novos anexos.
+Comprovantes legados continuam sendo recuperados somente quando o `fileId` está associado ao recebimento no D1 e o administrador tem acesso ao evento. Além disso, a leitura legada agora exige que o arquivo esteja dentro da pasta raiz do evento no Google Drive (incluindo subpastas legadas, com profundidade limitada). Arquivos antigos que estejam fora da pasta do respectivo evento deixam de ser disponibilizados por segurança; devem ser conferidos e organizados manualmente, sem movimentação automática.
 
 
 ## Preservação em falhas e remoção de GPX
