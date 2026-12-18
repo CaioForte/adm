@@ -135,3 +135,24 @@ A etapa integrada só pode ser considerada aprovada quando:
 - Nenhuma migration foi aplicada em produção.
 - Nenhum deploy de Worker, Pages ou Apps Script foi realizado.
 - Nenhuma pasta ou arquivo do Google Drive real foi alterado.
+
+
+## Resultado indeterminado do upload e recuperação manual
+
+Um timeout, queda de conexão ou resposta inválida do Apps Script pode ocorrer depois que o Google Drive já criou o arquivo. Nessa situação, o Worker pode não receber o `fileId`; portanto, não é correto afirmar que o upload falhou nem repetir automaticamente a operação.
+
+Comportamento esperado:
+- Quando o Worker recebeu o `fileId`, mas falhou ao gravar o vínculo D1, a resposta/log deve preservar o identificador e o contexto do registro para regularização.
+- Quando a comunicação falha antes de o Worker receber o `fileId`, a resposta deve identificar o resultado como **indeterminado**, informando evento e registro/pasta, sem inventar um identificador.
+- A interface/operação deve orientar a conferir a pasta correta no Drive antes de reenviar, para evitar duplicidade.
+- Não implementar retry automático, exclusão compensatória ou movimentação de arquivos. A recuperação é manual até existir um mecanismo idempotente com identificador de requisição persistido nos dois lados.
+
+Matriz adicional:
+- [ ] Simular timeout do Worker depois de o Apps Script criar o arquivo, mas antes de entregar a resposta.
+- [ ] Confirmar que a resposta indica resultado indeterminado e informa evento/módulo/registro.
+- [ ] Conferir a pasta correta no Drive QA e localizar o arquivo sem depender de um `fileId` que não chegou ao Worker.
+- [ ] Confirmar que o operador não reenvia automaticamente o mesmo arquivo.
+- [ ] Simular resposta válida do Apps Script seguida de falha no INSERT D1; confirmar que o `fileId` conhecido é retornado para regularização.
+- [ ] Repetir os casos em inscrições individuais/duplas, documentos administrativos, despesas, patrocínios, checklist e GPX.
+
+**Limitação conhecida:** a sinalização de resultado indeterminado melhora a operação e evita retries cegos, mas ainda não fornece recuperação automática por chave de idempotência. A aprovação integrada exige testar os cenários acima em QA.
