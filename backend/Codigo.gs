@@ -7233,6 +7233,8 @@ function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosOb
       const cpf = String(atleta.cpf || '').replace(/\D/g, '');
       const nomeFinal = doc.rotulo + ' - ' + cpf + ' - ' + nomeAtleta + extensao;
       const bytes = Utilities.base64Decode(doc.base64);
+      validarAssinaturaArquivo_(bytes,doc.mimeType);
+      validarExtensaoMimeArquivo_(doc.nomeOriginal,doc.mimeType);
       const blob = Utilities.newBlob(bytes, doc.mimeType, nomeFinal);
       const file = folder.createFile(blob);
 
