@@ -5105,6 +5105,38 @@ function validarInscricao_(token, id) {
 }
 
 
+
+/* =====================================================
+   GOOGLE DRIVE - ESTRUTURA PADRONIZADA POR EVENTO
+   Estrutura: EVENTO/MODULO/REGISTRO
+   ===================================================== */
+function obterPastaEventoModuloRegistro_(evento, modulo, registro, criar) {
+  const eventoSeguro = String(evento || "").trim().toUpperCase();
+  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínios", PERCURSO:"Percurso", CHECKLIST:"Checklist" };
+  const moduloSeguro = String(modulo || "").trim().toUpperCase();
+  const registroSeguro = String(registro || "").trim();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para armazenamento do anexo.");
+  if (!modulosPermitidos[moduloSeguro]) throw new Error("Módulo inválido para armazenamento do anexo.");
+  if (!registroSeguro || registroSeguro.length > 150 || /[\\/]/.test(registroSeguro)) throw new Error("Identificador do registro inválido.");
+  const raiz = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
+  function pasta(parent, nome, criarPasta) {
+    const existentes = parent.getFoldersByName(nome);
+    if (existentes.hasNext()) return existentes.next();
+    return criarPasta ? parent.createFolder(nome) : null;
+  }
+  const pastaEvento = pasta(raiz, eventoSeguro, criar);
+  if (!pastaEvento) return null;
+  const pastaModulo = pasta(pastaEvento, modulosPermitidos[moduloSeguro], criar);
+  if (!pastaModulo) return null;
+  return pasta(pastaModulo, registroSeguro, criar);
+}
+function obterArquivoDaPastaRegistro_(pasta, fileId) {
+  if (!pasta || !fileId) return null;
+  const arquivos = pasta.getFiles();
+  while (arquivos.hasNext()) { const arquivo = arquivos.next(); if (arquivo.getId() === String(fileId)) return arquivo; }
+  return null;
+}
+
 /* =====================================================
    GOOGLE DRIVE - UPLOAD
    ===================================================== */
@@ -5117,20 +5149,15 @@ function validarInscricao_(token, id) {
  * da inscrição. Não exigimos CPF no nome: documentos legados podem ter
  * nomenclaturas diferentes.
  */
-function obterPastaInscricaoWorker_(numero, criar) {
+function obterPastaInscricaoWorker_(evento, numero, criar) {
   const numeroSeguro = String(numero || "").trim();
   if (!numeroSeguro) throw new Error("Número da inscrição não informado.");
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const folderName = "INSCRICAO-" + numeroSeguro.padStart(3, "0");
-  const folders = root.getFoldersByName(folderName);
-  if (folders.hasNext()) return folders.next();
-  if (criar) return root.createFolder(folderName);
-  return null;
+  return obterPastaEventoModuloRegistro_(evento, "INSCRICOES", "Inscrição-" + numeroSeguro.padStart(3, "0"), criar);
 }
 
 function listarAnexosInscricaoWorker_(body) {
   const numero = String(body.numero || "").trim();
-  const folder = obterPastaInscricaoWorker_(numero, false);
+  const folder = obterPastaInscricaoWorker_(body.evento, numero, false);
   if (!folder) return { arquivos: [] };
   const files = folder.getFiles();
   const arquivos = [];
@@ -5150,7 +5177,7 @@ function obterAnexoInscricaoWorker_(body) {
   const numero = String(body.numero || "").trim();
   const fileId = String(body.fileId || "").trim();
   if (!fileId) throw new Error("Arquivo não informado.");
-  const folder = obterPastaInscricaoWorker_(numero, false);
+  const folder = obterPastaInscricaoWorker_(body.evento, numero, false);
   if (!folder) throw new Error("Pasta da inscrição não encontrada.");
   const files = folder.getFiles();
   let arquivo = null;
@@ -5172,21 +5199,10 @@ function obterAnexoInscricaoWorker_(body) {
   };
 }
 
-function obterPastaPercursosWorker_(evento, criar) {
-  const eventoSeguro = String(evento || "").trim().toUpperCase();
-  if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para o arquivo GPX.");
-
-  const raiz = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const pastasPercursos = raiz.getFoldersByName("PERCURSOS");
-  const pastaPercursos = pastasPercursos.hasNext()
-    ? pastasPercursos.next()
-    : (criar ? raiz.createFolder("PERCURSOS") : null);
-  if (!pastaPercursos) return null;
-
-  const pastasEvento = pastaPercursos.getFoldersByName(eventoSeguro);
-  return pastasEvento.hasNext()
-    ? pastasEvento.next()
-    : (criar ? pastaPercursos.createFolder(eventoSeguro) : null);
+function obterPastaPercursosWorker_(evento, routeId, criar) {
+  const idSeguro = String(routeId || "").trim();
+  if (!idSeguro || idSeguro.length > 150 || /[\\/]/.test(idSeguro)) throw new Error("Identificador do percurso inválido.");
+  return obterPastaEventoModuloRegistro_(evento, "PERCURSO", "Percurso-" + sanitizarNomeArquivo_(idSeguro), criar);
 }
 
 function uploadRouteGpxWorker_(body) {
@@ -5209,7 +5225,7 @@ function uploadRouteGpxWorker_(body) {
   }
   if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O arquivo GPX deve ter no máximo 5 MB.");
 
-  const pasta = obterPastaPercursosWorker_(evento, true);
+  const pasta = obterPastaPercursosWorker_(evento, routeId, true);
   const nomeSeguro = sanitizarNomeArquivo_(nomeOriginal).replace(/\.gpx$/i, "") + ".gpx";
   const nomeFinal = sanitizarNomeArquivo_(routeId) + " - " + nomeSeguro;
   const blob = Utilities.newBlob(bytes, "application/gpx+xml", nomeFinal);
@@ -5224,9 +5240,12 @@ function uploadRouteGpxWorker_(body) {
 
 function obterRouteGpxWorker_(body) {
   const fileId = String(body.fileId || "").trim();
-  if (!fileId) throw new Error("Identificador do arquivo GPX não informado.");
-  const arquivo = DriveApp.getFileById(fileId);
-  if (arquivo.isTrashed()) throw new Error("O arquivo GPX não está mais disponível no Google Drive.");
+  const evento = String(body.eventId || "").trim().toUpperCase();
+  const routeId = String(body.routeId || "").trim();
+  if (!fileId || !evento || !routeId) throw new Error("Evento, percurso e arquivo GPX são obrigatórios.");
+  const pasta = obterPastaPercursosWorker_(evento, routeId, false);
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo GPX não pertence ao percurso informado.");
   if (!/\.gpx$/i.test(arquivo.getName())) throw new Error("O arquivo solicitado não possui extensão GPX.");
 
   const blob = arquivo.getBlob();
@@ -5241,8 +5260,12 @@ function obterRouteGpxWorker_(body) {
 
 function excluirRouteGpxWorker_(body) {
   const fileId = String(body.fileId || "").trim();
-  if (!fileId) throw new Error("Identificador do arquivo GPX não informado.");
-  const arquivo = DriveApp.getFileById(fileId);
+  const evento = String(body.eventId || "").trim().toUpperCase();
+  const routeId = String(body.routeId || "").trim();
+  if (!fileId || !evento || !routeId) throw new Error("Evento, percurso e arquivo GPX são obrigatórios.");
+  const pasta = obterPastaPercursosWorker_(evento, routeId, false);
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo) throw new Error("O arquivo GPX não pertence ao percurso informado.");
   arquivo.setTrashed(true);
   return { excluido: true, fileId };
 }
@@ -5257,10 +5280,7 @@ function uploadAnexoInscricaoViaWorker_(body) {
   const tipo = String(body.tipoDocumento || "DOCUMENTO").trim().toUpperCase();
   if (!["MTB2026", "TRAIL2026"].includes(evento) || !numero || !base64) throw new Error("Dados do documento da inscrição inválidos.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const folderName = "INSCRICAO-" + String(numero).padStart(3, "0");
-  const folders = root.getFoldersByName(folderName);
-  const folder = folders.hasNext() ? folders.next() : root.createFolder(folderName);
+  const folder = obterPastaInscricaoWorker_(evento, numero, true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const cpf = String(body.cpf || "").replace(/\D/g, "");
   const atleta = sanitizarNomeArquivo_(body.nomeAtleta || "Atleta");
