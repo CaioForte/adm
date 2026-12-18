@@ -4,12 +4,13 @@
 
 Implementados:
 - Comparador puro em `attachment-reconciliation.js`.
+- Junção/validação dos dois inventários em `attachment-reconciliation-merge.js`, com testes de completude por módulo.
 - Coletor D1 em `attachment-reconciliation-d1.js`, com SELECTs parametrizados por evento.
 - Ação interna GAS `reconcileAttachmentInventoryQAWorker` e função `reconciliarInventarioAnexosQAWorker_`, restritas a `APP_ENV=QA), somente leitura.
 
 O coletor GAS enumera as pastas de evento/módulo/registro/item, ignora arquivos na lixeira, detecta nomes de pastas duplicados, limita a varredura a 3.000 pastas e 5.000 arquivos e informa arquivos encontrados fora das pastas de registro/item. Pastas ausentes deixam o inventário incompleto. Falhas e limites interrompem a execução; não são convertidos em inventário vazio.
 
-**Ainda não existe endpoint Worker nem orquestrador que una os dois inventários.** Não usar em produção. Nenhuma conta, raiz Drive, D1 ou configuração QA foi acessada ou alterada.
+**Ainda não existe endpoint Worker nem orquestrador operacional que execute os coletores e una os dois inventários.** A função pura de junção já foi implementada e testada isoladamente; ela não acessa serviços externos. Não usar em produção. Nenhuma conta, raiz Drive, D1 ou configuração QA foi acessada ou alterada.
 
 ## Inventário D1
 
