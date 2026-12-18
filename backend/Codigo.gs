@@ -82,6 +82,23 @@ function obterRaizDriveConfigurada_() {
   return raiz;
 }
 
+/*
+ * Pré-validação manual e somente leitura.
+ * Pode ser executada pelo editor do Apps Script antes da publicação.
+ * Não cria pastas, arquivos, propriedades ou altera dados do Drive.
+ */
+function validarConfiguracaoDrive_() {
+  const raiz = obterRaizDriveConfigurada_();
+  const propriedades = PropertiesService.getScriptProperties();
+  return {
+    valido: true,
+    ambiente: String(propriedades.getProperty("APP_ENV") || "").trim().toUpperCase(),
+    raizConfigurada: true,
+    nomeRaiz: raiz.getName(),
+    mensagem: "Configuração do Google Drive validada. Nenhum arquivo ou pasta foi alterado."
+  };
+}
+
 
 /* =====================================================
    CONFIGURAÇÃO INICIAL
