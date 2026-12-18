@@ -774,6 +774,7 @@ function uploadAnexoDespesa_(body, sessaoValidadaPeloWorker) {
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const bytes = Utilities.base64Decode(base64);
   validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
 
 
   /* =====================================================
@@ -1916,6 +1917,7 @@ function uploadAnexoChecklist_(body) {
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const bytes = Utilities.base64Decode(base64);
   validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
   const checklistFolder = obterPastaEventoModuloRegistro_(
     evento, "CHECKLIST", "Checklist-" + String(checklistId).padStart(3, "0"), true
   );
@@ -1940,6 +1942,7 @@ function uploadAnexoPatrocinio_(body) {
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const bytes = Utilities.base64Decode(base64);
   validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
   const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + String(numeroRecebimento).padStart(3, "0"), true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const nomeFinal = "ANEXO-PATROCINIO-" + Date.now() + extensao;
