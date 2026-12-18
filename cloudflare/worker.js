@@ -4673,6 +4673,8 @@ async function consultarStatusPorReferenciaPublica(request, env) {
   }
 }
 async function completarCadastroAtletaDuplaPublico(request, env) {
+  const arquivosDriveCriados = [];
+  let uploadDriveEmAndamento = null;
   try {
     const body=await request.json().catch(()=>({}));
     const evento=String(body.evento||"").trim().toUpperCase(),cpf=String(body.cpf||"").replace(/\D/g,""),a=body.atleta||{};
@@ -4737,7 +4739,29 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
       else if(mime==="image/webp")assinaturaValida=bytes.length>=12&&comecaCom([0x52,0x49,0x46,0x46])&&bytes[8]===0x57&&bytes[9]===0x45&&bytes[10]===0x42&&bytes[11]===0x50;
       if(!assinaturaValida)return resposta({sucesso:false,mensagem:"O conteúdo do arquivo não corresponde ao formato informado."},400);
     }
-    for(const d of docs){const salvo=await uploadDocumentoInscricaoDrive(env,{...d,evento,nomeAtleta:nome,cpf},String(registro.registration_number||"").split("-")[0]);await env.DB.prepare("INSERT INTO registration_documents(id,registration_id,file_name,object_key,content_type) VALUES(?,?,?,?,?)").bind("RDOC-"+crypto.randomUUID().toUpperCase(),registro.id,String(d.tipo).toUpperCase()+" - "+String(d.nome||"documento"),"drive:"+salvo.fileId,String(d.mimeType||"application/octet-stream")).run();}
+    for(const d of docs){
+      uploadDriveEmAndamento = {
+        evento,
+        numeroInscricao: String(registro.registration_number || ""),
+        tipo: String(d.tipo || "DOCUMENTO").toUpperCase(),
+        nome: String(d.nome || "documento")
+      };
+      const salvo = await uploadDocumentoInscricaoDrive(
+        env,
+        {...d,evento,nomeAtleta:nome,cpf},
+        String(registro.registration_number||"").split("-")[0]
+      );
+      if (!salvo.fileId) throw new Error("O Google Drive não confirmou o identificador do documento; o resultado do upload é indeterminado.");
+      arquivosDriveCriados.push({
+        evento,
+        numeroInscricao: String(registro.registration_number || ""),
+        tipo: String(d.tipo || "DOCUMENTO").toUpperCase(),
+        nome: salvo.nome || d.nome || "documento",
+        fileId: salvo.fileId
+      });
+      uploadDriveEmAndamento = null;
+      await env.DB.prepare("INSERT INTO registration_documents(id,registration_id,file_name,object_key,content_type) VALUES(?,?,?,?,?)").bind("RDOC-"+crypto.randomUUID().toUpperCase(),registro.id,String(d.tipo).toUpperCase()+" - "+String(d.nome||"documento"),"drive:"+salvo.fileId,String(d.mimeType||"application/octet-stream")).run();
+    }
     const pagamentoDividido=Number(registro.amount_cents||0)>0&&Number(parceiro?.amount_cents||0)>0;
     const pago=String(registro.payment_status||"").toUpperCase()==="PAGO"||(!pagamentoDividido&&String(parceiro?.payment_status||"").toUpperCase()==="PAGO");
     await env.DB.prepare("UPDATE registrations SET name=?,email=?,phone=?,birth_date=?,sex=?,state=?,city=?,pcd=?,team=?,payment_status=CASE WHEN ?=1 THEN 'PAGO' ELSE payment_status END,registration_status=CASE WHEN ?=1 THEN 'CONFIRMADO' ELSE 'PENDENTE' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND pair_id=?").bind(nome,email,telefone,nascimento,sexo,estado,cidade,pcd,equipe||null,pago?1:0,pago?1:0,registro.id,evento,registro.pair_id).run();
@@ -4788,7 +4812,24 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
       checkoutUrl:checkoutAtleta2?.url || "",
       orderNsu:checkoutAtleta2?.order_nsu || ""
     }});
-  }catch(e){console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",e?.message||String(e));return resposta({sucesso:false,mensagem:e?.message||"Não foi possível concluir o cadastro do Atleta 2."},500);}
+  }catch(e){
+    const uploadIndeterminado = Boolean(uploadDriveEmAndamento);
+    console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",{
+      erro:e?.message||String(e),
+      arquivosDrivePreservados:arquivosDriveCriados,
+      uploadDriveIndeterminado:uploadDriveEmAndamento
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:(e?.message||"Não foi possível concluir o cadastro do Atleta 2.") +
+        (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive; confira os IDs retornados para regularizar os vínculos." : "") +
+        (uploadIndeterminado ? " O resultado do último envio ao Google Drive não pôde ser confirmado. Confira a pasta da inscrição antes de tentar novamente para evitar duplicidade." : ""),
+      dados:{
+        ...(arquivosDriveCriados.length ? {arquivosDrivePreservados:arquivosDriveCriados} : {}),
+        ...(uploadIndeterminado ? {uploadDriveIndeterminado:uploadDriveEmAndamento,conferirPastaAntesDeReenviar:true} : {})
+      }
+    },500);
+  }
 }
 
 
