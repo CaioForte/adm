@@ -156,3 +156,10 @@ Antes da publicação, revisar manualmente as permissões da raiz de produção 
 - Não remover permissões em massa nem alterar pastas reais como parte desta auditoria. Qualquer ajuste deve ser deliberado pelo responsável pelo Drive.
 
 A pré-validação atual continua sendo somente leitura e não substitui esta conferência de compartilhamento.
+
+
+### Política aplicada no upload dos anexos
+
+Os fluxos de upload de inscrições, GPX, despesas, checklist e patrocínios agora passam pela função `garantirArquivoPrivadoDrive_`. Se o Apps Script não conseguir aplicar `DriveApp.Access.PRIVATE`, o fluxo falha, registra o ID do arquivo preservado no log e não prossegue como se a política tivesse sido aplicada.
+
+Essa proteção por arquivo **não elimina permissões herdadas da pasta pai** nem comprova que a raiz não esteja compartilhada. A conferência manual da raiz e da cadeia de pastas acima continua obrigatória. Em caso de falha no upload, não apagar o arquivo automaticamente: usar o ID registrado para conferência administrativa.
