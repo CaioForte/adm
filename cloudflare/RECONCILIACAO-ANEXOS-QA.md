@@ -10,7 +10,7 @@ Implementados:
 
 O coletor GAS enumera as pastas de evento/módulo/registro/item, ignora arquivos na lixeira, detecta nomes de pastas duplicados, limita a varredura a 3.000 pastas e 5.000 arquivos e informa arquivos encontrados fora das pastas de registro/item. Pastas ausentes deixam o inventário incompleto. Falhas e limites interrompem a execução; não são convertidos em inventário vazio.
 
-**Ainda não existe endpoint Worker nem orquestrador operacional que execute os coletores e una os dois inventários.** A função pura de junção já foi implementada e testada isoladamente; ela não acessa serviços externos. Não usar em produção. Nenhuma conta, raiz Drive, D1 ou configuração QA foi acessada ou alterada.
+Já existem o comparador puro, a função de junção, o orquestrador e a rota `POST /admin/attachments/reconcile`. A rota exige sessão administrativa, autorização para o evento e as flags `APP_ENV=QA` e `QA_ATTACHMENT_RECONCILIATION_ENABLED=true`. Fora desse ambiente, responde 404. O orquestrador executa SELECTs D1, chama a ação GAS somente leitura e não realiza reparos. **O fluxo ainda não foi executado**: depende de Worker/D1/GAS/Drive QA provisionados, publicação manual do Web App GAS QA e validação do schema real. Não usar em produção. Nenhuma conta, raiz Drive, D1 ou configuração QA foi acessada ou alterada.
 
 ## Inventário D1
 
@@ -36,7 +36,7 @@ Ainda falta uma função orquestradora QA no Worker que:
 6. deduplique a pasta compartilhada por inscrições em dupla sem esconder vínculos inconsistentes;
 7. devolva relatório somente leitura, sem expor URLs ou conteúdo.
 
-Essa integração depende de QA provisionado: Worker QA, D1 QA, Apps Script QA e raiz exclusiva `ITMR-QA-ANEXOS`. Não se deve apontar a integração para os bindings/segredos de produção.
+Configuração necessária no Worker QA: `APP_ENV=QA`, `QA_ATTACHMENT_RECONCILIATION_ENABLED=true`, `CORS_ALLOWED_ORIGINS` com a origem exata do painel QA, binding `DB` apontando ao D1 QA, `GAS_WEBAPP_URL` apontando ao Web App QA e `GAS_UPLOAD_SECRET` com segredo exclusivo. O template `wrangler.qa.example.jsonc` contém placeholders. O Apps Script QA exige `APP_ENV=QA`, `DRIVE_ROOT_FOLDER_ID` da raiz `ITMR-QA-ANEXOS` e `CLOUDFLARE_UPLOAD_SECRET` igual ao secret do Worker QA. A publicação do Web App GAS é manual pelo proprietário do projeto.
 
 ## Status da comparação
 
@@ -59,3 +59,18 @@ Essa integração depende de QA provisionado: Worker QA, D1 QA, Apps Script QA e
 ## Segurança e preservação
 
 Os coletores são somente leitura. O D1 usa SELECTs fixos. O GAS lista pastas/arquivos e verifica a lixeira, sem alterar Drive. Nenhum reparo automático, publicação ou execução em produção foi realizada.
+
+
+## Rota de reconciliação QA
+
+- Método/caminho: `POST /admin/attachments/reconcile`.
+- Payload: `{ token, evento }`.
+- Autorização: sessão administrativa válida e acesso ao evento solicitado.
+- Proteção de ambiente: exige `APP_ENV=QA` e `QA_ATTACHMENT_RECONCILIATION_ENABLED=true`; em qualquer outro caso retorna 404 antes de consultar sessão ou serviços.
+- O endpoint retorna relatório somente leitura; não cria, atualiza, remove, move ou altera permissões.
+- O CORS usa `CORS_ALLOWED_ORIGINS` quando configurado; sem essa variável mantém a lista padrão atual do Worker.
+- A execução real depende de D1 QA e Apps Script QA publicados e configurados manualmente.
+
+## Conferências de schema antes da primeira execução
+
+O schema de referência versionado não contém todas as tabelas atuais usadas pelo Worker, incluindo `expense_payments` e `expense_payment_attachments`; a consulta de despesas segue os nomes/colunas usados no Worker, mas precisa ser validada no D1 QA real. A migration de patrocínios múltiplos adiciona `receipt_number` e `sponsorship_receipt_attachments`; deve ser aplicada apenas no D1 QA depois da confirmação do schema-base. Não executar essas consultas nem migrations em produção como forma de validação.
