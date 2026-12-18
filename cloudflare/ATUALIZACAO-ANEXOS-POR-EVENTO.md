@@ -101,3 +101,4 @@ As respostas administrativas de despesas e patrocínios não expõem mais os cam
 - Validação de conteúdo dos uploads: Worker e Apps Script verificam tamanho real (até 5 MB), Base64, MIME permitido e assinatura binária para PDF, JPG, PNG e WEBP (quando permitido pelo módulo). Isso impede que apenas a extensão ou o MIME declarado pelo navegador determine o tipo real do arquivo. O GPX segue fluxo próprio de percurso.
 - Os testes automatizados incluem fixtures binárias válidas e inválidas para os validadores, inclusive bytes assinados retornados pelo Apps Script.
 - O endpoint legado `uploadArquivo` do Apps Script também aplica a validação binária de MIME e tamanho, exige evento informado e não usa mais MTB2026 como fallback.
+- Quando o nome enviado contém extensão, o Apps Script também confere se ela é compatível com o MIME e a assinatura binária. Arquivos sem extensão recebem a extensão determinada pelo tipo validado.
