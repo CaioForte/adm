@@ -3616,6 +3616,7 @@ async function gerenciarDocumentoInscricao(request, env) {
   if (!inscricao) return resposta({sucesso:false,mensagem:"Inscrição não encontrada neste evento."},404);
 
   const action = String(body.action||"upload").trim().toLowerCase();
+  let arquivoDrivePreservado = null;
   try {
     if (action === "listar") {
       await sincronizarDocumentosInscricaoDrive(env,inscricao);
@@ -3639,6 +3640,7 @@ async function gerenciarDocumentoInscricao(request, env) {
       action:"uploadAnexoInscricaoWorker",evento,numero:inscricao.registration_number,nome:fileName,mimeType,arquivoBase64:base64,
       nomeAtleta:inscricao.name,cpf:inscricao.cpf||"",tipoDocumento:String(body.tipoDocumento||"ANEXO")
     });
+    arquivoDrivePreservado = salvo;
     if (!salvo.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
     const objectKey="drive:"+salvo.fileId;
     const existente=await env.DB.prepare("SELECT id FROM registration_documents WHERE registration_id=? AND object_key=? LIMIT 1").bind(inscricao.id,objectKey).first();
@@ -3646,8 +3648,17 @@ async function gerenciarDocumentoInscricao(request, env) {
       .bind(`RDOC-${crypto.randomUUID().toUpperCase()}`,inscricao.id,String(salvo.nome||fileName),objectKey,String(salvo.mimeType||mimeType)).run();
     return resposta({sucesso:true,mensagem:"Arquivo enviado e vinculado à inscrição.",dados:{fileId:salvo.fileId,nome:salvo.nome||fileName,mimeType:salvo.mimeType||mimeType,viaWorker:true}});
   } catch(error) {
-    console.error("ERRO AO GERENCIAR ANEXO DA INSCRIÇÃO:",error?.message||String(error));
-    return resposta({sucesso:false,mensagem:error?.message||"Não foi possível salvar o arquivo da inscrição."},502);
+    console.error("ERRO AO GERENCIAR ANEXO DA INSCRIÇÃO:",{
+      erro:error?.message||String(error),
+      arquivoDrivePreservado:arquivoDrivePreservado ? {evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,fileId:arquivoDrivePreservado.fileId,nome:arquivoDrivePreservado.nome||fileName} : null
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:arquivoDrivePreservado?.fileId
+        ? "O arquivo foi enviado ao Google Drive, mas não foi possível registrar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
+        : (error?.message||"Não foi possível salvar o arquivo da inscrição."),
+      dados:arquivoDrivePreservado?.fileId ? {arquivoPreservado:true,evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,fileId:arquivoDrivePreservado.fileId,nome:arquivoDrivePreservado.nome||fileName} : undefined
+    },502);
   }
 }
 
