@@ -3145,6 +3145,12 @@ case "uploadAnexoPatrocinioWorker": {
   return resposta_(true, uploadAnexoPatrocinio_(body));
 }
 
+case "getSponsorshipAttachmentWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, obterAnexoPatrocinioWorker_(body));
+}
+
 case "uploadChecklistAttachmentWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
