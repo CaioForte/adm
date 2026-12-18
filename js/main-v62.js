@@ -7017,7 +7017,7 @@ async function visualizarComprovanteDespesa_(botao) {
   // Fallback: alguns botões antigos/gerados antes da atualização podem não
   // carregar data-expense-number. O número exibido no cabeçalho dos detalhes
   // identifica a despesa que está aberta no modal.
-  const numeroDoModal = String(document.getElementById("detailExpenseNumber")?.textContent || "").replace(/\\D/g, "");
+  const numeroDoModal = String(document.getElementById("detailExpenseNumber")?.textContent || "").replace(/\D/g, "");
   const numero = Number(botao.dataset.expenseNumber || numeroDoModal || 0);
   if (!fileId) return;
   if (!Number.isSafeInteger(numero) || numero < 1) {
