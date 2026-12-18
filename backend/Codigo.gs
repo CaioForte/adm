@@ -4601,12 +4601,7 @@ const evento =
     .trim()
     .toUpperCase();
 
-if (
-  evento !== 'MTB2026' &&
-  evento !== 'TRAIL2026'
-) {
-  throw new Error('Evento inválido.');
-}
+if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error('Evento inválido.');
   if (!nome) throw new Error('Informe o nome do atleta.');
   if (!cpf) throw new Error('Informe o CPF do atleta.');
 
@@ -5012,12 +5007,7 @@ function editarInscricao_(body) {
     .trim()
     .toUpperCase();
 
-if (
-  evento !== 'MTB2026' &&
-  evento !== 'TRAIL2026'
-) {
-  throw new Error('Evento inválido.');
-}
+if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error('Evento inválido.');
 
   if (!nome) throw new Error('Informe o nome do atleta.');
   if (!cpf) throw new Error('Informe o CPF do atleta.');
