@@ -4555,7 +4555,7 @@ async function obterContextoRegulamento() {
   try {
     // Chave por minuto reduz o risco de servir uma cópia antiga após a publicação.
     const versaoCache = Math.floor(Date.now() / 60000);
-    const upstream = await fetch(\`\${REGULAMENTO_TEXTO_URL}?v=\${versaoCache}\`, {
+    const upstream = await fetch(`${REGULAMENTO_TEXTO_URL}?v=${versaoCache}`, {
       headers: { "Accept": "text/plain", "Cache-Control": "no-cache" },
       cf: { cacheTtl: 60, cacheEverything: true }
     });
