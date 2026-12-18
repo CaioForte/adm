@@ -5230,7 +5230,7 @@ function uploadRouteGpxWorker_(body) {
   }
   if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O arquivo GPX deve ter no máximo 5 MB.");
   const xml = Utilities.newBlob(bytes).getDataAsString("UTF-8");
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml) || !/<(?:[\\w.-]+:)?gpx\\b/i.test(xml) || !/<\\/(?:[\\w.-]+:)?gpx\\s*>/i.test(xml)) {
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml) || !/<(?:[\w.-]+:)?gpx\b/i.test(xml) || !/<\/(?:[\w.-]+:)?gpx\s*>/i.test(xml)) {
     throw new Error("O conteúdo enviado não é um GPX/XML válido.");
   }
 
