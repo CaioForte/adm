@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { reconcileAttachmentsForQA } from "../cloudflare/attachment-reconciliation-qa.js";
 import { getAttachmentReconciliationQueries, getAttachmentReconciliationSchemaRequirements } from "../cloudflare/attachment-reconciliation-d1.js";
 
@@ -63,4 +64,24 @@ test("não chama GAS quando a coleta D1 falha",async()=>{
   const badDb={prepare(){throw new Error("D1 schema mismatch");}};
   await assert.rejects(()=>reconcileAttachmentsForQA({...env(),DB:badDb},event,async()=>{called=true;return gasResponse(driveEmpty);}),/D1 schema mismatch/);
   assert.equal(called,false);
+});
+
+test("rota Worker só funciona em QA e exige sessão e acesso ao evento",()=>{
+  const worker=readFileSync("cloudflare/worker.js","utf8");
+  const start=worker.indexOf('url.pathname === "/admin/attachments/reconcile"');
+  assert.notEqual(start,-1);
+  const end=worker.indexOf('if (url.pathname === "/admin/checklists"',start);
+  const route=worker.slice(start,end);
+  const qaGate=route.indexOf('env.APP_ENV !== "QA"');
+  const session=route.indexOf("validarSessao(body.token,env)");
+  const eventAccess=route.indexOf("acessoEventoPermitido(admin,evento,env)");
+  const call=route.indexOf("reconcileAttachmentsForQA(env,evento)");
+  assert.ok(qaGate>=0 && session>qaGate && eventAccess>session && call>eventAccess);
+  assert.match(route,/QA_ATTACHMENT_RECONCILIATION_ENABLED/);
+});
+
+test("CORS do Worker permite origem QA configurada sem alterar a lista padrão",()=>{
+  const worker=readFileSync("cloudflare/worker.js","utf8");
+  assert.match(worker,/env\.CORS_ALLOWED_ORIGINS/);
+  assert.match(worker,/configuredOrigins\.length \? new Set\(configuredOrigins\) : ALLOWED_ORIGINS/);
 });
