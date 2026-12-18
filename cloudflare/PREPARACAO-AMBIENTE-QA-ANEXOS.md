@@ -97,3 +97,27 @@ O Worker QA também deve usar um segredo `GAS_UPLOAD_SECRET` novo, definido como
 Foi adicionado `wrangler.qa.example.jsonc` como modelo. Ele usa nome de Worker e recursos de QA, mas contém placeholders intencionais para o ID do D1 e URL do Apps Script. **Não está pronto para deploy** enquanto os placeholders não forem substituídos por identificadores QA confirmados. O bucket R2 de checklist também precisa ser criado exclusivamente para QA. Não reutilizar IDs, buckets, URLs ou secrets de produção.
 
 O modelo não configura credenciais de InfinitePay nem Turnstile. Não executar fluxos de pagamento reais no QA; para testes de checkout, usar mock/sandbox apropriado e desabilitar qualquer integração financeira real.
+
+
+## Separação efetiva da raiz do Google Drive no Apps Script
+
+O código foi alterado para não manter o ID da raiz do Drive no repositório. As funções que acessam a raiz agora usam `obterRaizDriveConfigurada_()`, que exige as propriedades de script abaixo:
+
+| Propriedade | Produção | QA |
+|---|---|---|
+| `APP_ENV` | `PRODUCAO` | `QA` |
+| `DRIVE_ROOT_FOLDER_ID` | ID atual da raiz de produção, recuperado diretamente da configuração atual e cadastrado no projeto GAS de produção | ID exclusivo da pasta `ITMR-QA-ANEXOS` |
+| `CLOUDFLARE_UPLOAD_SECRET` | segredo atual de produção | segredo novo e exclusivo de QA |
+
+**Comportamento de segurança:** se `APP_ENV` estiver ausente ou inválido, ou se a raiz não estiver configurada, o Apps Script interrompe o acesso ao Drive. Quando `APP_ENV=QA`, o código também exige que a pasta raiz tenha exatamente o nome `ITMR-QA-ANEXOS`.
+
+### Ordem obrigatória antes de qualquer publicação do Apps Script
+
+1. No projeto Apps Script de produção, cadastrar `APP_ENV=PRODUCAO` e `DRIVE_ROOT_FOLDER_ID` com o valor atual da constante existente na versão publicada. O ID deve ser copiado diretamente da configuração atual para as propriedades do projeto, sem colá-lo em issues, commits ou mensagens.
+2. Conferir a presença das propriedades e a permissão do projeto sobre a pasta de produção. Não publicar a nova versão antes dessa conferência.
+3. Criar um projeto Apps Script separado para QA e uma pasta raiz independente chamada exatamente `ITMR-QA-ANEXOS`.
+4. No projeto QA, cadastrar `APP_ENV=QA`, o ID da pasta QA e um `CLOUDFLARE_UPLOAD_SECRET` novo.
+5. Configurar o Worker QA com o mesmo segredo novo em `GAS_UPLOAD_SECRET` e a URL do Web App QA. Não compartilhar propriedades entre projetos.
+6. Fazer primeiro os testes de leitura e gravação com dados sintéticos, confirmando que os arquivos aparecem somente sob a raiz QA. Não usar anexos reais.
+
+A alteração está somente na branch de desenvolvimento. Nenhuma propriedade de Script Properties foi criada ou modificada, nenhum ID foi copiado para o QA e nenhuma implantação foi executada. A versão de produção atualmente publicada continua inalterada.
