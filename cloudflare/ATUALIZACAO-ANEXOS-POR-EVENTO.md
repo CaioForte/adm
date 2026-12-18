@@ -53,8 +53,8 @@ Nenhuma publicação ou execução da migração D1 é feita por esta branch.
 - Despesas: antes de excluir, o Worker consulta o Apps Script, que verifica os arquivos existentes na pasta individual da despesa no Google Drive. Se houver anexos, se a consulta falhar ou se a integração não estiver configurada, a exclusão é bloqueada. A verificação também respeita o acesso do administrador ao evento.
 - Patrocínios: a exclusão do recebimento é bloqueada quando há anexos na tabela nova ou comprovante legado vinculado (proof_file_id/proof_url). Nenhum arquivo é apagado.
 - Checklist: a gestão existente arquiva e reativa checklists; não há exclusão física de checklist/item no fluxo revisado. Os anexos permanecem associados ao item.
-- Inscrições: não foi identificado endpoint administrativo de exclusão de inscrição no Worker revisado; o fluxo de compensação que remove documentos do D1 ocorre apenas quando o cadastro falha durante a própria criação. Não foi criada exclusão nova.
-- Percursos: a remoção/substituição do GPX continua sendo uma operação explícita do arquivo do percurso, com validação de evento e ID do percurso. Ela não exclui o registro do percurso.
+- Inscrições: não foi identificado endpoint administrativo de exclusão de inscrição no Worker revisado. Em falhas de envio parcial de documentos ou de criação do checkout, os arquivos já enviados agora permanecem no Drive e são registrados no log para conferência; não são enviados à lixeira. A compensação de cadastro no Worker remove apenas vínculos/metadados D1, não arquivos do Drive.
+- Percursos: remover o GPX do cadastro apenas desvincula o arquivo do percurso; a versão original permanece na pasta do percurso no Drive. Ao substituir um GPX, a versão anterior também permanece preservada. A validação usa evento e ID do percurso. Nenhuma dessas ações exclui fisicamente o arquivo.
 
 A política é preservar os arquivos: nenhum bloqueio de exclusão move ou apaga documentos. Registros com anexos devem ser arquivados ou tratados por procedimento seguro antes de qualquer remoção definitiva.
 
@@ -64,3 +64,11 @@ A política é preservar os arquivos: nenhum bloqueio de exclusão move ou apaga
 A tabela `sponsorship_receipt_attachments` usa chaves estrangeiras com `ON DELETE RESTRICT` para o recebimento e para o evento. Assim, mesmo que algum fluxo tente remover diretamente o recebimento ou o evento, o D1 impede a exclusão enquanto houver metadados de anexos vinculados. A proteção do Worker continua sendo a primeira barreira; a restrição do banco é uma segunda barreira contra exclusões acidentais.
 
 Comprovantes legados continuam sendo recuperados somente quando o `fileId` está associado ao recebimento no D1 e o administrador tem acesso ao evento. Como esses arquivos antigos podem estar fora da nova estrutura de pastas individuais, a leitura legada não faz a mesma verificação física de pasta que os novos anexos.
+
+
+## Preservação em falhas e remoção de GPX
+
+- O Apps Script não envia mais à lixeira os documentos de inscrição já enviados quando ocorre falha parcial de upload, falha no checkout ou ausência de URL de pagamento. Os IDs são registrados no log para conferência administrativa.
+- A remoção manual de GPX desvincula o arquivo do percurso no D1, mas mantém o arquivo no Google Drive.
+- A substituição de GPX mantém a versão anterior na pasta individual do percurso. A nova versão passa a ser a versão ativa no cadastro.
+- A rotina interna antiga de exclusão de GPX foi neutralizada: valida o vínculo do arquivo, mas não executa exclusão física.
