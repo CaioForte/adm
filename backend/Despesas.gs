@@ -915,10 +915,7 @@ const nomeFinal =
       );
 
 
-    const file =
-      folder.createFile(
-        blob
-      );
+    const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
 
 
     return {
@@ -1925,7 +1922,7 @@ function uploadAnexoChecklist_(body) {
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const nomeFinal = "ANEXO-CHECKLIST-" + checklistId + "-ITEM-" + itemId + "-" + Date.now() + extensao;
   const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
-  const file = itemFolder.createFile(blob);
+  const file = garantirArquivoPrivadoDrive_(itemFolder.createFile(blob));
   return {fileId:file.getId(),nome:file.getName(),mimeType:file.getMimeType(),tamanho:file.getSize()};
 }
 
@@ -1947,7 +1944,7 @@ function uploadAnexoPatrocinio_(body) {
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const nomeFinal = "ANEXO-PATROCINIO-" + Date.now() + extensao;
   const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
-  const file = pasta.createFile(blob);
+  const file = garantirArquivoPrivadoDrive_(pasta.createFile(blob));
   return { fileId:file.getId(), nome:file.getName(), mimeType:file.getMimeType(), tamanho:file.getSize() };
 }
 /**
