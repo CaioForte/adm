@@ -10,7 +10,9 @@ on:
     paths:
       - "cloudflare/**"
       - "backend/**"
-      - "tests/attachments-event-isolation.test.mjs"
+      - "js/**"
+      - "tests/**"
+      - "package.json"
       - ".github/workflows/attachments-audit.yml"
 
 jobs:
@@ -29,5 +31,7 @@ jobs:
         run: |
           node --check < backend/Codigo.gs
           node --check < backend/Despesas.gs
-      - name: Run attachment isolation tests
-        run: node --test tests/attachments-event-isolation.test.mjs
+      - name: Check admin panel syntax
+        run: node --check js/main-v62.js
+      - name: Run complete automated test suite
+        run: npm test
