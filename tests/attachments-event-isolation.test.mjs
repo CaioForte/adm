@@ -420,15 +420,15 @@ test("todos os uploads novos no Apps Script aplicam política privada sem silenc
   assert.match(helper, /Logger\.log/);
   assert.match(helper, /throw new Error/);
   for (const source of [codigo, despesas]) {
-    const lines = source.split("\\n");
+    const lines = source.split("\n");
     for (let i = 0; i < lines.length; i++) {
-      if (/\.createFile\\(/.test(lines[i])) {
-        const context = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 3)).join("\\n");
+      if (/\.createFile\(/.test(lines[i])) {
+        const context = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 3)).join("\n");
         assert.match(context, /garantirArquivoPrivadoDrive_/,
           "Upload sem política privada próximo à linha " + (i + 1));
       }
     }
   }
   const batch = functionSource(codigo, "validarESalvarDocumentosPublicos_");
-  assert.doesNotMatch(batch, /catch\\s*\\(e\\)\\s*\\{\\s*\\}/);
+  assert.doesNotMatch(batch, /catch\s*\(e\)\s*\{\s*\}/);
 });
