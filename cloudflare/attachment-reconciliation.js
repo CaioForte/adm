@@ -42,7 +42,8 @@ export function reconcileAttachmentInventory({ eventId, d1Links = [], driveFiles
       module: clean(item?.module).toUpperCase(),
       recordId: clean(item?.recordId),
       fileId: clean(item?.fileId),
-      fileName: clean(item?.fileName)
+      fileName: clean(item?.fileName),
+      duplicateLink: item?.duplicateLink === true
     };
     if (!normalized.eventId || !normalized.module || !normalized.recordId || !normalized.fileId) {
       report.push({ eventId: targetEvent, module: normalized.module || null,
@@ -92,9 +93,9 @@ export function reconcileAttachmentInventory({ eventId, d1Links = [], driveFiles
     const matchingDrive = driveByFile.get(item.fileId) || [];
     let status = ATTACHMENT_RECONCILIATION_STATUSES.OK;
     let details = "Vínculo D1 corresponde a um arquivo ativo na pasta esperada.";
-    if (count > 1) {
+    if (count > 1 || item.duplicateLink) {
       status = ATTACHMENT_RECONCILIATION_STATUSES.DUPLICATE_LINK;
-      details = "O mesmo vínculo aparece mais de uma vez no inventário D1.";
+      details = "O mesmo vínculo aparece mais de uma vez no inventário D1 para o mesmo registro; vínculos compartilhados entre atletas da mesma dupla foram consolidados." ;
     } else if (!matchingDrive.length) {
       status = ATTACHMENT_RECONCILIATION_STATUSES.D1_LINK_WITHOUT_DRIVE_FILE;
       details = "D1 referencia um arquivo não encontrado no inventário ativo do Drive.";
