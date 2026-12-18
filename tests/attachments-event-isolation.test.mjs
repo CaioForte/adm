@@ -135,3 +135,19 @@ test("documentos de inscrição: fileId precisa estar vinculado à inscrição d
   assert.match(gas, /candidato\.getId\(\) === fileId/);
   assert.match(gas, /O arquivo não pertence à inscrição informada/);
 });
+
+
+test("despesas: vínculo de comprovante valida fileId na pasta Drive da despesa antes do INSERT", () => {
+  const handler = asyncFunctionSource(worker, "vincularAnexoPagamento");
+  assert.match(handler, /checkExpenseAttachmentWorker/);
+  assert.match(handler, /numero:Number\(pagamento\.expense_number\)/);
+  assert.match(handler, /!result\.dados\?\.valid/);
+  assert.match(handler, /drive_url\) VALUES \(\?,\?,\?,\?,\?,NULL\)/);
+  const gas = functionSource(despesas, "verificarAnexoDespesaWorker_");
+  assert.match(gas, /obterPastaEventoModuloRegistro_\(evento,\s*"DESPESAS"/);
+  assert.match(gas, /obterArquivoDaPastaRegistro_\(pasta,\s*fileId\)/);
+  assert.match(gas, /arquivo\.isTrashed\(\)/);
+  const dispatch = codigo.indexOf('case "checkExpenseAttachmentWorker"');
+  assert.notEqual(dispatch, -1);
+  assert.match(codigo.slice(dispatch, dispatch + 450), /CLOUDFLARE_UPLOAD_SECRET/);
+});
