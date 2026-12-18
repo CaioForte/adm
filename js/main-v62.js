@@ -10355,7 +10355,7 @@ function renderizarRelatorioReconciliaAnexos_(report) {
     ? `<p style="color:var(--muted)">Módulos sem pasta, considerados vazios porque não há vínculos D1: ${report.missingEmptyModules.map(escUser).join(", ")}.</p>`
     : "";
   const anomalyHtml = anomalies.length
-    ? `<h3>Anomalias estruturais no Drive (${anomalies.length})</h3><ul>${anomalies.slice(0,200).map(item => `<li>${escUser(item.code || item.type || "Anomalia")} — ${escUser(item.path || item.folder || item.details || "")}</li>`).join("")}</ul>${anomalies.length > 200 ? "<p>Exibindo as primeiras 200 anomalias.</p>" : ""}`
+    ? `<h3>Anomalias estruturais no Drive (${anomalies.length})</h3><ul>${anomalies.slice(0,200).map(item => `<li>${escUser(item.status || item.code || item.type || "Anomalia")} — ${escUser(item.path || item.folder || item.details || "")}</li>`).join("")}</ul>${anomalies.length > 200 ? "<p>Exibindo as primeiras 200 anomalias.</p>" : ""}`
     : "<p>Nenhuma anomalia estrutural informada pelo inventário do Drive.</p>";
   const rows = items.slice(0,500).map(item => `<tr>
     <td>${escUser(RECONCILIACAO_STATUS_LABELS_[item.status] || item.status || "—")}</td>
