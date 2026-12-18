@@ -183,3 +183,11 @@ test("upload legado de inscrição não retorna URL direta nem assume evento MTB
   assert.doesNotMatch(handler, /drive\.google\.com/);
   assert.doesNotMatch(handler, /\burl\s*:/);
 });
+
+
+test("patrocínios: novos vínculos legados de Drive/URL não podem ser injetados pelo cliente", () => {
+  const handler = asyncFunctionSource(worker, "gerenciarPatrocinios");
+  assert.doesNotMatch(handler, /body\.proofFileId|body\.proofFileName|body\.proofUrl/);
+  assert.match(handler, /INSERT INTO sponsorship_receipts \(id,event_id,receipt_number,sponsor_name,amount_cents,received_date,payment_method,notes,created_by\)/);
+  assert.match(handler, /SELECT id,proof_file_id,proof_url FROM sponsorship_receipts WHERE id=\? AND event_id=\?/);
+});
