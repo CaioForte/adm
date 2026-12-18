@@ -5141,7 +5141,7 @@ function obterPastaEventoInscricao_(evento, criar) {
 
 function obterPastaInscricaoWorker_(numero, criar, evento) {
   const numeroSeguro = String(numero || "").trim();
-  if (!/^\\d{1,12}$/.test(numeroSeguro)) throw new Error("Número da inscrição inválido.");
+  if (!/^\d{1,12}$/.test(numeroSeguro)) throw new Error("Número da inscrição inválido.");
   const pastaEvento = obterPastaEventoInscricao_(evento, criar);
   if (!pastaEvento) return null;
   const nomePasta = "INSCRICAO-" + numeroSeguro.padStart(3, "0");
@@ -5152,7 +5152,7 @@ function obterPastaInscricaoWorker_(numero, criar, evento) {
 
 function obterPastasInscricaoLeitura_(numero, evento) {
   const numeroSeguro = String(numero || "").trim();
-  if (!/^\\d{1,12}$/.test(numeroSeguro)) throw new Error("Número da inscrição inválido.");
+  if (!/^\d{1,12}$/.test(numeroSeguro)) throw new Error("Número da inscrição inválido.");
   const eventoSeguro = normalizarEventoPastaInscricao_(evento);
   const nomePasta = "INSCRICAO-" + numeroSeguro.padStart(3, "0");
   const pastas = [];
@@ -5542,22 +5542,10 @@ function listarArquivosDrive_(
   token,
   evento
 ) {
-
-  if (
-    !DRIVE_ROOT_FOLDER_ID
-  ) {
-    return [];
-  }
-
+  if (!DRIVE_ROOT_FOLDER_ID) return [];
 
   try {
-
-    const pastas =
-      obterPastasInscricaoLeitura_(
-        id,
-        evento || "MTB2026"
-      );
-
+    const pastas = obterPastasInscricaoLeitura_(id, evento || "MTB2026");
     const result = [];
     const vistos = new Set();
 
@@ -5569,47 +5557,23 @@ function listarArquivosDrive_(
         if (vistos.has(fileId)) continue;
         vistos.add(fileId);
 
-
-    while (
-      files.hasNext()
-    ) {
-
-      const file =
-        files.next();
-
-
-      const fileId =
-        file.getId();
-
-      /*
-       * Documentos de inscrição contêm dados pessoais.
-       * Mantemos o arquivo PRIVADO e entregamos ao admin
-       * somente pela rota autenticada do Web App.
-       */
-      try {
-        file.setSharing(
-          DriveApp.Access.PRIVATE,
-          DriveApp.Permission.VIEW
-        );
-      } catch (sharingError) {
-        console.log(
-          'Não foi possível reforçar a privacidade do arquivo ' +
-          fileId +
-          ': ' +
-          sharingError.message
-        );
-      }
-
-      const url =
-        token
-          ? gerarUrlArquivo_(token, fileId, id, evento)
-          : '';
-
+        // Documentos pessoais permanecem privados e são entregues pela rota autenticada.
+        try {
+          file.setSharing(
+            DriveApp.Access.PRIVATE,
+            DriveApp.Permission.VIEW
+          );
+        } catch (sharingError) {
+          console.log(
+            'Não foi possível reforçar a privacidade do arquivo ' +
+            fileId + ': ' + sharingError.message
+          );
+        }
 
         result.push({
           id: fileId,
           nome: file.getName(),
-          url: url,
+          url: token ? gerarUrlArquivo_(token, fileId, id, evento) : '',
           mimeType: file.getMimeType(),
           tamanho: file.getSize()
         });
@@ -5617,16 +5581,8 @@ function listarArquivosDrive_(
     });
 
     return result;
-
-
   } catch (err) {
-
-    console.log(
-      'Erro ao listar arquivos: ' +
-      err.message
-    );
-
-
+    console.log('Erro ao listar arquivos: ' + err.message);
     return [];
   }
 }
