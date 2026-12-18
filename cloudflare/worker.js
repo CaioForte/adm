@@ -3528,7 +3528,7 @@ async function listarDespesasD1(request, env, body = null) {
         FROM expense_payments p WHERE p.expense_id=? ORDER BY p.payment_date, p.created_at
       `).bind(item.id).all();
       const pagamentos = await Promise.all((historico.results||[]).map(async pay => {
-        const anexos = await env.DB.prepare(`SELECT drive_file_id,file_name,description,drive_url,created_at FROM expense_payment_attachments WHERE payment_id=? ORDER BY created_at`).bind(pay.id).all();
+        const anexos = await env.DB.prepare(`SELECT drive_file_id,file_name,description,created_at FROM expense_payment_attachments WHERE payment_id=? ORDER BY created_at`).bind(pay.id).all();
         return { id:pay.id, valor:Number(pay.amount_cents||0)/100, data:pay.payment_date||"", forma:pay.payment_method||"", observacao:pay.observation||"", anexos:(anexos.results||[]).map(a=>({fileId:a.drive_file_id,nome:a.file_name,descricao:a.description,criadoEm:a.created_at||""})) };
       }));
       const pago = Number(item.paid_cents||0) || (String(item.status||"").toUpperCase()==="PAGO" ? Number(item.amount_cents||0) : 0);
@@ -4479,7 +4479,7 @@ async function gerenciarPatrocinios(request, env) {
       if (!Number(result.meta?.changes || 0)) return resposta({sucesso:false,mensagem:"Recebimento não encontrado."},404);
       return resposta({sucesso:true,mensagem:"Recebimento excluído.",dados:{id}});
     }
-    const result = await env.DB.prepare(`SELECT id,receipt_number,sponsor_name,amount_cents,received_date,payment_method,notes,proof_file_id,proof_file_name,proof_url,created_at FROM sponsorship_receipts WHERE event_id=? ORDER BY received_date DESC,created_at DESC`).bind(evento).all();
+    const result = await env.DB.prepare(`SELECT id,receipt_number,sponsor_name,amount_cents,received_date,payment_method,notes,proof_file_id,proof_file_name,created_at FROM sponsorship_receipts WHERE event_id=? ORDER BY received_date DESC,created_at DESC`).bind(evento).all();
     const anexosResult = await env.DB.prepare("SELECT attachment_id,receipt_id,drive_file_id,file_name,mime_type,file_size,created_at FROM sponsorship_receipt_attachments WHERE event_id=? ORDER BY created_at").bind(evento).all();
     const anexosPorRecebimento = new Map();
     for (const a of (anexosResult.results || [])) {
