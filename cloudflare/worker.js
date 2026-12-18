@@ -3639,7 +3639,7 @@ async function chamarGasArquivoInscricao(env, payload) {
   return result.dados || {};
 }
 
-async async function sincronizarDocumentosInscricaoDrive(env, inscricao) {
+async function sincronizarDocumentosInscricaoDrive(env, inscricao) {
   const dados = await chamarGasArquivoInscricao(env, { action:"listRegistrationFilesWorker", evento:inscricao.event_id, numero:inscricao.registration_number, cpf:inscricao.cpf || "" });
   const arquivos = Array.isArray(dados.arquivos) ? dados.arquivos : [];
   const fileIdsAtivos = new Set();
