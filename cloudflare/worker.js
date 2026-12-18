@@ -3460,6 +3460,23 @@ async function excluirDespesaD1(env, body) {
     const atual = await env.DB.prepare("SELECT id FROM expenses WHERE event_id = ? AND expense_number = ? LIMIT 1").bind(evento, numero).first();
     if (!atual) return resposta({ sucesso: false, mensagem: "Despesa não encontrada." }, 404);
 
+    // Proteção adicional: não apagar o registro se o D1 ainda mantiver
+    // vínculos de comprovantes, mesmo que a pasta do Drive tenha sido movida.
+    const anexosD1 = await env.DB.prepare(`
+      SELECT COUNT(*) AS total
+      FROM expense_payment_attachments a
+      INNER JOIN expense_payments p ON p.id=a.payment_id
+      WHERE p.expense_id=?
+    `).bind(atual.id).first();
+    const quantidadeAnexosD1 = Number(anexosD1?.total || 0);
+    if (quantidadeAnexosD1 > 0) {
+      return resposta({
+        sucesso:false,
+        mensagem:"Esta despesa possui comprovante(s) vinculado(s) no sistema. Para preservar os documentos, a exclusão foi bloqueada.",
+        dados:{evento,numero,quantidadeAnexos:quantidadeAnexosD1}
+      },409);
+    }
+
     // Falha fechada: antes de excluir, verifica a pasta real no Drive.
     if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) {
       return resposta({ sucesso: false, mensagem: "Não foi possível verificar os anexos no Google Drive. A despesa foi preservada." }, 503);
