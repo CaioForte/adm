@@ -10,6 +10,14 @@ Na revisão do repositório:
 - O workflow anterior executava apenas o arquivo de teste de isolamento. Foi ajustado para executar `npm test`, verificar sintaxe do Worker, Apps Script e painel administrativo, e disparar também quando arquivos de `js/`, `tests/` ou `package.json` mudarem.
 - Não foram encontrados neste fluxo acesso operacional ao Cloudflare, Google Apps Script ou Google Drive para criar recursos. Nenhum recurso remoto foi criado ou alterado.
 
+## Configuração existente identificada
+
+A configuração versionada `wrangler.jsonc` é compartilhada com o Worker chamado `adm`. Não deve ser usada diretamente para publicar QA, pois seu nome e suas configurações atuais não isolam o ambiente. O Worker usa `env.DB` (binding D1) e também referencia os bindings `AI` e `CHECKLIST_FILES`. Variáveis/secrets referenciados incluem `GAS_WEBAPP_URL`, `GAS_UPLOAD_SECRET`, `TURNSTILE_SECRET_KEY`, `INFINITEPAY_API_KEY`, `INFINITEPAY_HANDLE`, `MTB_PAYMENT_URL`, `TRAIL_PAYMENT_URL` e `WORKER_PUBLIC_URL`. Não copiar valores de produção.
+
+O Apps Script define a raiz do Drive por uma constante `DRIVE_ROOT_FOLDER_ID` no código e valida ações internas com a propriedade `CLOUDFLARE_UPLOAD_SECRET`. O projeto GAS de QA deve usar uma raiz de Drive própria e um segredo diferente.
+
+**Atenção à origem CORS:** `ALLOWED_ORIGINS` está atualmente codificado no Worker com os endereços de produção do portal e painel. Um painel QA não será aceito até que a lista seja configurada para incluir exclusivamente as origens QA no código/implantação de QA. Não adicionar a origem QA ao Worker de produção.
+
 ## Recursos que devem ser criados manualmente em QA
 
 Use nomes inequivocamente separados de produção:
@@ -33,6 +41,10 @@ Configurar somente nos ambientes de QA, nunca no Git:
 - Worker QA: configurar binding D1 apontando exclusivamente ao D1 QA e demais variáveis exigidas pelo Worker, usando valores sintéticos.
 
 Não copiar tokens, cookies, IDs de pastas reais ou segredos de produção. Não colocar segredos em arquivos de configuração versionados.
+
+## Resultado da automação na branch
+
+O workflow `.github/workflows/attachments-audit.yml` foi ampliado para validar também `js/main-v62.js` e executar `npm test`. A execução GitHub Actions associada ao commit `884479a58b16576c4a164e5b634fbfe9c0e55e2a` terminou com sucesso: todas as sete etapas do job `validate` foram concluídas, incluindo sintaxe do Worker, Apps Script, painel e suíte completa. Isso confirma testes automatizados no CI, não testes integrados de serviços.
 
 ## Bloqueios antes de provisionar
 
