@@ -11,7 +11,7 @@ GOOGLE DRIVE
 │   │   └── Inscrição-001
 │   ├── Despesas
 │   │   └── Despesa-001
-│   ├── Patrocínios
+│   ├── Patrocínio
 │   │   └── Patrocínio-001
 │   ├── Percurso
 │   │   └── Percurso-<id-do-percurso>
@@ -28,7 +28,7 @@ Os nomes de evento são validados por formato e o vínculo real do evento é con
 
 - Inscrições: número sequencial independente por evento; documentos públicos, uploads administrativos, listagem e visualização usam a pasta da inscrição.
 - Despesas: número da despesa dentro do evento; anexos e comprovantes de pagamento usam a pasta da despesa.
-- Patrocínios: cada recebimento é um lançamento independente; numeração sequencial por evento; cada lançamento aceita vários anexos.
+- Patrocínio: cada recebimento é um lançamento independente; numeração sequencial por evento; cada lançamento aceita vários anexos.
 - Percurso: cada percurso possui uma pasta identificada por seu ID estável; o GPX só pode ser lido ou removido se estiver dentro da pasta do percurso indicado.
 - Checklist: pasta do checklist e subpasta por item; anexos continuam vinculados ao item individual.
 
