@@ -5284,13 +5284,16 @@ function uploadAnexoInscricaoViaWorker_(body) {
   const base64 = String(body.arquivoBase64 || "").trim();
   const tipo = String(body.tipoDocumento || "DOCUMENTO").trim().toUpperCase();
   if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !numero || !base64) throw new Error("Dados do documento da inscrição inválidos.");
+  if (!["application/pdf","image/jpeg","image/png","image/webp"].includes(mimeType.toLowerCase())) throw new Error("Formato não permitido. Envie PDF, JPG, PNG ou WEBP.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
+  const bytes = Utilities.base64Decode(base64);
+  validarAssinaturaArquivo_(bytes,mimeType);
   const folder = obterPastaInscricaoWorker_(evento, numero, true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const cpf = String(body.cpf || "").replace(/\D/g, "");
   const atleta = sanitizarNomeArquivo_(body.nomeAtleta || "Atleta");
   const nomeFinal = tipo + " - " + cpf + " - " + atleta + " - " + Date.now() + extensao;
-  const blob = Utilities.newBlob(Utilities.base64Decode(base64), mimeType, nomeFinal);
+  const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
   const file = folder.createFile(blob);
   return { numero, evento, nome:file.getName(), fileId:file.getId(), mimeType:file.getMimeType(), tamanho:file.getSize(), tipoDocumento:tipo };
 }
@@ -6650,6 +6653,22 @@ function alterarConfiguracao_(
 /* =====================================================
    EXTENSÃO
    ===================================================== */
+
+function validarAssinaturaArquivo_(bytes, mimeType) {
+  const mime = String(mimeType || "").trim().toLowerCase();
+  if (!Array.isArray(bytes) || !bytes.length || bytes.length > 5 * 1024 * 1024) {
+    throw new Error("O arquivo deve ter até 5 MB e não pode estar vazio.");
+  }
+  const comeca = (assinatura) => assinatura.every((valor,index)=>bytes[index]===valor);
+  const assinaturaValida =
+    mime === "application/pdf" ? comeca([0x25,0x50,0x44,0x46,0x2D]) :
+    mime === "image/jpeg" ? comeca([0xFF,0xD8,0xFF]) :
+    mime === "image/png" ? comeca([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]) :
+    mime === "image/webp" ? comeca([0x52,0x49,0x46,0x46]) && String.fromCharCode.apply(null,bytes.slice(8,12)) === "WEBP" :
+    false;
+  if (!assinaturaValida) throw new Error("O conteúdo do arquivo não corresponde ao formato informado.");
+  return true;
+}
 
 function obterExtensao_(
   nome,
