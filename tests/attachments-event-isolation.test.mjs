@@ -355,7 +355,7 @@ test("Apps Script: resolvedor da raiz bloqueia ambiente inválido, raiz ausente 
         }
       }
     };
-    const fn = runInNewContext("(" + resolver + "; obterRaizDriveConfigurada_)()", context);
+    const fn = runInNewContext(resolver + "; obterRaizDriveConfigurada_", context);
     return { value: fn(), requestedId };
   };
 
