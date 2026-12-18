@@ -2454,6 +2454,7 @@ function renderizarDespesas_() {
                   type="button"
                   class="secondary small"
                   data-expense-delete="${despesa.numero}"
+                  ${Number(despesa.valorPago || 0) > 0 || /pago/i.test(String(despesa.status || "")) ? 'disabled title="Esta despesa possui pagamento registrado e não pode ser excluída."' : ""}
                 >
                   EXCLUIR
                 </button>
@@ -2573,6 +2574,11 @@ document
           "Não foi possível localizar a despesa."
         );
 
+        return;
+      }
+
+      if (Number(despesa.valorPago || 0) > 0 || /pago/i.test(String(despesa.status || ""))) {
+        notificar("warning", "EXCLUSÃO BLOQUEADA", "Esta despesa possui pagamento registrado e não pode ser excluída.");
         return;
       }
 
