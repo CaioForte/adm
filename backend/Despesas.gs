@@ -766,22 +766,14 @@ function uploadAnexoDespesa_(body, sessaoValidadaPeloWorker) {
 
 
   if (!base64) {
-    throw new Error(
-      "Arquivo não informado."
-    );
+    throw new Error("Arquivo não informado.");
   }
-
-
-  /* LIMITE APROXIMADO DE 5 MB */
-
-  if (
-    base64.length >
-    7 * 1024 * 1024
-  ) {
-    throw new Error(
-      "Arquivo muito grande. O limite é de 5 MB."
-    );
+  if (!["application/pdf","image/jpeg","image/png","image/webp"].includes(mimeType.toLowerCase())) {
+    throw new Error("Formato não permitido. Envie PDF, JPG, PNG ou WEBP.");
   }
+  if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
+  const bytes = Utilities.base64Decode(base64);
+  validarAssinaturaArquivo_(bytes,mimeType);
 
 
   /* =====================================================
@@ -912,12 +904,6 @@ const nomeFinal =
       " - " +
       Date.now() +
       extensao;
-
-
-    const bytes =
-      Utilities.base64Decode(
-        base64
-      );
 
 
     const blob =
@@ -1929,7 +1915,7 @@ function uploadAnexoChecklist_(body) {
   if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) throw new Error("Formato não permitido. Envie PDF, JPG ou PNG.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const bytes = Utilities.base64Decode(base64);
-  if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O anexo deve ter no máximo 5 MB.");
+  validarAssinaturaArquivo_(bytes,mimeType);
   const checklistFolder = obterPastaEventoModuloRegistro_(
     evento, "CHECKLIST", "Checklist-" + String(checklistId).padStart(3, "0"), true
   );
@@ -1953,7 +1939,7 @@ function uploadAnexoPatrocinio_(body) {
   if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) throw new Error("Formato não permitido. Envie PDF, JPG ou PNG.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const bytes = Utilities.base64Decode(base64);
-  if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O anexo deve ter no máximo 5 MB.");
+  validarAssinaturaArquivo_(bytes,mimeType);
   const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + String(numeroRecebimento).padStart(3, "0"), true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const nomeFinal = "ANEXO-PATROCINIO-" + Date.now() + extensao;
