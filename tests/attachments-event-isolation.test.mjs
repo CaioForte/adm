@@ -559,7 +559,7 @@ test("consistência dos vínculos: downloads de cada módulo conferem o arquivo 
 
   const sponsorship = asyncFunctionSource(worker, "obterArquivoComprovantePatrocinio");
   assert.match(sponsorship, /sponsorship_receipt_attachments/);
-  assert.match(sponsorship, /r\.event_id=\?/);
+  assert.match(sponsorship, /r\.event_id=a\.event_id/);
   assert.match(functionSource(despesas, "obterAnexoPatrocinioWorker_"), /obterPastaEventoModuloRegistro_\(evento,\s*"PATROCINIOS"/);
 
   const checklist = asyncFunctionSource(worker, "obterAnexoChecklist");
@@ -570,5 +570,5 @@ test("consistência dos vínculos: downloads de cada módulo conferem o arquivo 
   const gpx = asyncFunctionSource(worker, "baixarGpxPercurso");
   assert.match(gpx, /r\.id=\? AND r\.event_id=\?/);
   assert.match(gpx, /routeId\}\)/);
-  assert.match(functionSource(despesas, "obterRouteGpxWorker_"), /obterPastaEventoModuloRegistro_\(evento,\s*"PERCURSO"/);
+  assert.match(functionSource(codigo, "obterRouteGpxWorker_"), /obterPastaEventoModuloRegistro_\(evento,\s*"PERCURSO"/);
 });
