@@ -330,7 +330,7 @@ test("Apps Script: raiz do Drive é obrigatória por ambiente e QA só aceita a 
   assert.match(resolver, /getProperty\("APP_ENV"\)/);
   assert.match(resolver, /getProperty\("DRIVE_ROOT_FOLDER_ID"\)/);
   assert.match(resolver, /ambiente !== "PRODUCAO" && ambiente !== "QA"/);
-  assert.match(resolver, /raiz\.getName\(\) !== "ITMR-QA-ANEXOS"/);
+  assert.match(resolver, /ambiente === "QA" && nomeRaiz !== "ITMR-QA-ANEXOS"/);
   assert.doesNotMatch(codigo, /const DRIVE_ROOT_FOLDER_ID\s*=/);
   assert.doesNotMatch(codigo, /DriveApp\.getFolderById\(DRIVE_ROOT_FOLDER_ID\)/);
   assert.match(codigo, /obterRaizDriveConfigurada_\(\)/);
