@@ -412,3 +412,23 @@ test("Apps Script: pré-validação do Drive é somente leitura e retorna o ambi
   assert.equal(folderLookupCount, 1);
   assert.match(result.mensagem, /Nenhum arquivo ou pasta foi alterado/);
 });
+
+test("todos os uploads novos no Apps Script aplicam política privada sem silenciar falhas", () => {
+  const helper = functionSource(codigo, "garantirArquivoPrivadoDrive_");
+  assert.match(helper, /DriveApp\.Access\.PRIVATE/);
+  assert.match(helper, /DriveApp\.Permission\.VIEW/);
+  assert.match(helper, /Logger\.log/);
+  assert.match(helper, /throw new Error/);
+  for (const source of [codigo, despesas]) {
+    const lines = source.split("\\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (/\.createFile\\(/.test(lines[i])) {
+        const context = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 3)).join("\\n");
+        assert.match(context, /garantirArquivoPrivadoDrive_/,
+          "Upload sem política privada próximo à linha " + (i + 1));
+      }
+    }
+  }
+  const batch = functionSource(codigo, "validarESalvarDocumentosPublicos_");
+  assert.doesNotMatch(batch, /catch\\s*\\(e\\)\\s*\\{\\s*\\}/);
+});
