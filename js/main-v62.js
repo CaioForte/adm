@@ -9931,16 +9931,17 @@ async function carregarPatrocinios_() {
     notificar("error", "ERRO AO CARREGAR PATROCÍNIOS", e.message || "Tente novamente.");
   }
 }
-document.getElementById("sponsorshipProof")?.addEventListener("change", () => {
-  const input = document.getElementById("sponsorshipProof");
-  const file = input?.files?.[0];
+const sponsorshipProofInput = document.getElementById("sponsorshipProof");
+if (sponsorshipProofInput) sponsorshipProofInput.multiple = true;
+sponsorshipProofInput?.addEventListener("change", () => {
+  const files = Array.from(sponsorshipProofInput.files || []);
   const status = document.getElementById("sponsorshipProofStatus");
   if (!status) return;
-  if (!file) { status.textContent = "Nenhum arquivo selecionado."; return; }
-  const sizeMb = file.size / (1024 * 1024);
-  if (sizeMb > 5) { input.value = ""; status.textContent = "Arquivo acima do limite de 5 MB."; notificar("warning", "ARQUIVO MUITO GRANDE", "O comprovante deve ter até 5 MB."); return; }
-  if (!["application/pdf", "image/jpeg", "image/png"].includes(file.type)) { input.value = ""; status.textContent = "Formato não permitido."; notificar("warning", "FORMATO INVÁLIDO", "Envie um arquivo PDF, JPG ou PNG."); return; }
-  status.textContent = `${file.name} · ${sizeMb.toFixed(2).replace(".", ",")} MB`;
+  for (const file of files) {
+    if (file.size > 5 * 1024 * 1024) { sponsorshipProofInput.value = ""; status.textContent = "Há arquivo acima do limite de 5 MB."; notificar("warning", "ARQUIVO MUITO GRANDE", "Cada anexo deve ter até 5 MB."); return; }
+    if (!["application/pdf", "image/jpeg", "image/png"].includes(file.type)) { sponsorshipProofInput.value = ""; status.textContent = "Formato não permitido."; notificar("warning", "FORMATO INVÁLIDO", "Envie arquivos PDF, JPG ou PNG."); return; }
+  }
+  status.textContent = files.length ? `${files.length} arquivo(s) selecionado(s).` : "Nenhum arquivo selecionado.";
 });
 
 document.getElementById("newSponsorshipBtn")?.addEventListener("click", () => {
@@ -9973,19 +9974,20 @@ document.getElementById("saveSponsorship")?.addEventListener("click", async () =
   const btn = document.getElementById("saveSponsorship");
   try {
     if (btn) { btn.disabled = true; btn.textContent = "SALVANDO..."; }
-    let comprovante = null;
-    if (arquivoComprovante) {
-      const arquivoBase64 = await bytesToBase64(arquivoComprovante);
-      comprovante = await apiPost("uploadAnexoPatrocinio", {
-        token: session.token, evento: EVENTO_ATUAL, nome: arquivoComprovante.name,
-        mimeType: arquivoComprovante.type, arquivoBase64
+    const cadastro = await apiPost(PATROCINIO_EDITANDO ? "editarPatrocinio" : "criarPatrocinio", {
+      token: session.token, evento: EVENTO_ATUAL, id: PATROCINIO_EDITANDO,
+      patrocinador, valor, dataRecebimento, formaPagamento, observacoes
+    });
+    const recebimentoId = PATROCINIO_EDITANDO || cadastro?.id || cadastro?.dados?.id;
+    if (!recebimentoId) throw new Error("O recebimento foi salvo, mas o sistema não retornou seu identificador para vincular os anexos.");
+    const arquivosSelecionados = Array.from(document.getElementById("sponsorshipProof")?.files || []);
+    for (const arquivo of arquivosSelecionados) {
+      const arquivoBase64 = await bytesToBase64(arquivo);
+      await apiPost("uploadAnexoPatrocinio", {
+        token: session.token, evento: EVENTO_ATUAL, recebimentoId,
+        nome: arquivo.name, mimeType: arquivo.type, arquivoBase64
       });
     }
-    await apiPost(PATROCINIO_EDITANDO ? "editarPatrocinio" : "criarPatrocinio", {
-      token: session.token, evento: EVENTO_ATUAL, id: PATROCINIO_EDITANDO,
-      patrocinador, valor, dataRecebimento, formaPagamento, observacoes,
-      proofFileId: comprovante?.fileId || "", proofFileName: comprovante?.nome || "", proofUrl: comprovante?.url || ""
-    });
     fecharModalPatrocinio_();
     await carregarPatrocinios_();
     notificar("success", "RECEBIMENTO SALVO", "O patrocínio foi registrado no evento selecionado.");
