@@ -1,6 +1,6 @@
 /**
  * Consultas D1 estritamente somente leitura para inventário de anexos.
- * O chamador deve executar somente em D1 QA isolado, após validar APP_ENV.
+ * O chamador deve executar somente após validar explicitamente o ambiente e a sessão administrativa.
  * Não há endpoint, credenciais ou acesso a banco neste módulo.
  */
 const READ_ONLY_SQL = Object.freeze({
