@@ -856,10 +856,10 @@ async function gerenciarExecucaoChecklist(request, env) {
     try {
       upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow"});
       raw = await upstream.text();
-      try { result = JSON.parse(raw); } catch (_) { return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida ao enviar o anexo."},502); }
+      try { result = JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida; o resultado do upload é indeterminado."); }
     } catch(error) {
-      console.error("ERRO NO UPLOAD DO ANEXO DO CHECKLIST:",error?.message||String(error));
-      return resposta({sucesso:false,mensagem:"Falha na comunicação com o Google Drive."},502);
+      console.error("ERRO NO UPLOAD DO ANEXO DO CHECKLIST:",{erro:error?.message||String(error),uploadDriveIndeterminado:{evento:checklist.event_id,checklistId,itemId:item.checklist_item_id,nome:fileName}});
+      return resposta({sucesso:false,mensagem:"Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta deste item antes de tentar novamente para evitar anexos duplicados.",dados:{uploadDriveIndeterminado:true,eventId:checklist.event_id,checklistId,itemId:item.checklist_item_id,nome:fileName,conferirPastaAntesDeReenviar:true}},502);
     }
     if (!upstream.ok || !result.sucesso || !result.dados?.fileId) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível salvar o anexo no Google Drive."},502);
     const attachmentId = crypto.randomUUID();
@@ -2080,6 +2080,7 @@ async function cadastrarInscricaoD1(request, env) {
   const pairId = categoriaDupla ? body.__pairId : null;
   const idsCriados = [];
   const arquivosDriveCriados = [];
+  let uploadDriveEmAndamento = null;
 
   try {
     // Reserva uma placa-base para a dupla ou uma placa para o atleta individual.
@@ -2194,6 +2195,12 @@ async function cadastrarInscricaoD1(request, env) {
       }
 
       for (const doc of atleta.documentos) {
+        uploadDriveEmAndamento = {
+          evento,
+          numeroInscricao,
+          tipo: String(doc.tipo || "DOCUMENTO").toUpperCase(),
+          nome: String(doc.nome || "documento")
+        };
         const salvo = await uploadDocumentoInscricaoDrive(
           env,
           {
@@ -2204,6 +2211,7 @@ async function cadastrarInscricaoD1(request, env) {
           },
           numeroInscricao
         );
+        uploadDriveEmAndamento = null;
         // Registra imediatamente o ID retornado pelo Drive, antes de tentar gravar o vínculo no D1.
         arquivosDriveCriados.push({
           fileId: salvo.fileId,
@@ -2336,12 +2344,16 @@ async function cadastrarInscricaoD1(request, env) {
     console.error(
       "ERRO AO CADASTRAR INSCRIÇÃO D1:",
       error?.message || String(error),
-      arquivosDriveCriados.length
-        ? { arquivosDrivePreservados: arquivosDriveCriados }
+      arquivosDriveCriados.length || uploadDriveEmAndamento
+        ? {
+            arquivosDrivePreservados: arquivosDriveCriados,
+            uploadDriveIndeterminado: uploadDriveEmAndamento
+          }
         : ""
     );
 
     const mensagemErro = error?.message || String(error);
+    const uploadIndeterminado = Boolean(uploadDriveEmAndamento);
     const dadosArquivosPreservados = arquivosDriveCriados.length
       ? { arquivosDrivePreservados: arquivosDriveCriados }
       : undefined;
@@ -2349,16 +2361,24 @@ async function cadastrarInscricaoD1(request, env) {
       return resposta({
         sucesso: false,
         mensagem: "Um dos CPFs informados já possui inscrição neste evento." +
-          (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive e precisam de conferência administrativa." : ""),
-        dados: dadosArquivosPreservados
+          (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive e precisam de conferência administrativa." : "") +
+          (uploadIndeterminado ? " O resultado do último envio ao Google Drive não pôde ser confirmado. Confira a pasta da inscrição antes de tentar novamente." : ""),
+        dados: {
+          ...(dadosArquivosPreservados || {}),
+          ...(uploadIndeterminado ? {uploadDriveIndeterminado: uploadDriveEmAndamento, conferirPastaAntesDeReenviar: true} : {})
+        }
       }, 409);
     }
 
     return resposta({
       sucesso: false,
       mensagem: (mensagemErro || "Não foi possível cadastrar a inscrição.") +
-        (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive; confira os IDs retornados para regularizar os vínculos." : ""),
-      dados: dadosArquivosPreservados
+        (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive; confira os IDs retornados para regularizar os vínculos." : "") +
+        (uploadIndeterminado ? " O resultado do último envio ao Google Drive não pôde ser confirmado. Confira a pasta da inscrição antes de tentar novamente para evitar duplicidade." : ""),
+      dados: {
+        ...(dadosArquivosPreservados || {}),
+        ...(uploadIndeterminado ? {uploadDriveIndeterminado: uploadDriveEmAndamento, conferirPastaAntesDeReenviar: true} : {})
+      }
     }, 500);
   }
 }
@@ -3648,6 +3668,7 @@ async function gerenciarDocumentoInscricao(request, env) {
 
   const action = String(body.action||"upload").trim().toLowerCase();
   let arquivoDrivePreservado = null;
+  let uploadDriveIniciado = false;
   const fileName = String(body.fileName||body.nome||"").trim();
   try {
     if (action === "listar") {
@@ -3664,11 +3685,13 @@ async function gerenciarDocumentoInscricao(request, env) {
     if (!validacaoArquivo.valido) return resposta({sucesso:false,mensagem:validacaoArquivo.mensagem},400);
     const bytes = validacaoArquivo.bytes;
 
+    uploadDriveIniciado = true;
     const salvo = await chamarGasArquivoInscricao(env,{
       action:"uploadAnexoInscricaoWorker",evento,numero:inscricao.registration_number,nome:fileName,mimeType,arquivoBase64:base64,
       nomeAtleta:inscricao.name,cpf:inscricao.cpf||"",tipoDocumento:String(body.tipoDocumento||"ANEXO")
     });
     arquivoDrivePreservado = salvo;
+    uploadDriveIniciado = false;
     if (!salvo.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
     const objectKey="drive:"+salvo.fileId;
     const existente=await env.DB.prepare("SELECT id FROM registration_documents WHERE registration_id=? AND object_key=? LIMIT 1").bind(inscricao.id,objectKey).first();
@@ -3678,14 +3701,17 @@ async function gerenciarDocumentoInscricao(request, env) {
   } catch(error) {
     console.error("ERRO AO GERENCIAR ANEXO DA INSCRIÇÃO:",{
       erro:error?.message||String(error),
-      arquivoDrivePreservado:arquivoDrivePreservado ? {evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,fileId:arquivoDrivePreservado.fileId,nome:arquivoDrivePreservado.nome||fileName} : null
+      arquivoDrivePreservado:arquivoDrivePreservado ? {evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,fileId:arquivoDrivePreservado.fileId,nome:arquivoDrivePreservado.nome||fileName} : null,
+      uploadDriveIndeterminado: uploadDriveIniciado ? {evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,nome:fileName} : null
     });
     return resposta({
       sucesso:false,
       mensagem:arquivoDrivePreservado?.fileId
         ? "O arquivo foi enviado ao Google Drive, mas não foi possível registrar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
-        : (error?.message||"Não foi possível salvar o arquivo da inscrição."),
-      dados:arquivoDrivePreservado?.fileId ? {arquivoPreservado:true,evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,fileId:arquivoDrivePreservado.fileId,nome:arquivoDrivePreservado.nome||fileName} : undefined
+        : (uploadDriveIniciado ? "Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta da inscrição antes de tentar novamente." : (error?.message||"Não foi possível salvar o arquivo da inscrição.")),
+      dados:arquivoDrivePreservado?.fileId
+        ? {arquivoPreservado:true,evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,fileId:arquivoDrivePreservado.fileId,nome:arquivoDrivePreservado.nome||fileName}
+        : (uploadDriveIniciado ? {uploadDriveIndeterminado:true,evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,nome:fileName,conferirPastaAntesDeReenviar:true} : undefined)
     },502);
   }
 }
@@ -3898,9 +3924,11 @@ async function gerenciarArquivoGpxPercurso(request, env) {
     if(!binary.length||binary.length>5*1024*1024) return resposta({sucesso:false,mensagem:"O arquivo GPX deve ter no máximo 5 MB."},400);
     let xml; try{xml=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));}catch(_){return resposta({sucesso:false,mensagem:"O GPX precisa estar codificado em UTF-8."},400);}
     if(/<!DOCTYPE|<!ENTITY/i.test(xml)||!/<(?:[\w.-]+:)?gpx\b/i.test(xml)||!/<\/(?:[\w.-]+:)?gpx\s*>/i.test(xml)) return resposta({sucesso:false,mensagem:"O arquivo não parece ser um GPX/XML válido."},400);
+    let uploadDriveIndeterminado = true;
     const uploaded=await chamarGasPercurso(env,{action:"uploadRouteGpxWorker",eventId:evento,routeId,fileName,mimeType:"application/gpx+xml",fileBase64:base64});
     if(!uploaded.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
     arquivoGpxEnviado = uploaded;
+    uploadDriveIndeterminado = false;
     const oldRef=String(route.gpx_object_key||"");
     await env.DB.prepare("UPDATE routes SET gpx_object_key=?,gpx_file_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind("drive:"+uploaded.fileId,String(uploaded.nome||fileName),routeId,evento).run();
     if(oldRef.startsWith("drive:")&&oldRef.slice(6)!==uploaded.fileId){
@@ -3909,16 +3937,20 @@ async function gerenciarArquivoGpxPercurso(request, env) {
     }
     return resposta({sucesso:true,mensagem:"Arquivo GPX enviado com sucesso.",dados:{routeId,nomeArquivo:uploaded.nome||fileName}});
   }catch(error){
+    const uploadDriveIndeterminado = !arquivoGpxEnviado && /chamarGasPercurso|Google Apps Script retornou uma resposta inválida|resultado do upload é indeterminado/i.test(String(error?.message||""));
     console.error("ERRO AO GERENCIAR GPX DO PERCURSO:",{
       erro:error?.message||String(error),
-      arquivoDrivePreservado:arquivoGpxEnviado ? {evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||"percurso.gpx"} : null
+      arquivoDrivePreservado:arquivoGpxEnviado ? {evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||"percurso.gpx"} : null,
+      uploadDriveIndeterminado:uploadDriveIndeterminado ? {evento,routeId,fileName} : null
     });
     return resposta({
       sucesso:false,
       mensagem:arquivoGpxEnviado
         ? "O GPX foi enviado ao Google Drive, mas não foi possível atualizar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
-        : (error?.message||"Não foi possível salvar o arquivo GPX."),
-      dados:arquivoGpxEnviado ? {arquivoPreservado:true,evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||"percurso.gpx"} : undefined
+        : (uploadDriveIndeterminado ? "Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta deste percurso antes de tentar novamente." : (error?.message||"Não foi possível salvar o arquivo GPX.")),
+      dados:arquivoGpxEnviado
+        ? {arquivoPreservado:true,evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||"percurso.gpx"}
+        : (uploadDriveIndeterminado ? {uploadDriveIndeterminado:true,evento,routeId,fileName,conferirPastaAntesDeReenviar:true} : undefined)
     },502);
   }
 }
@@ -4237,17 +4269,19 @@ async function uploadAnexoDespesaViaDrive(env, body) {
   const validacaoArquivo = validarArquivoUploadBase64(body.arquivoBase64,body.mimeType,["application/pdf","image/jpeg","image/png","image/webp"]);
   if (!validacaoArquivo.valido) return resposta({sucesso:false,mensagem:validacaoArquivo.mensagem},400);
   if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) return resposta({sucesso:false, mensagem:"Integração segura com Google Drive não configurada no Worker."},500);
-  const payload = { action:"uploadAnexoDespesaWorker", internalSecret:env.GAS_UPLOAD_SECRET, evento, numero, nome:body.nome, mimeType:body.mimeType, arquivoBase64:body.arquivoBase64 };
+  const nomeArquivo = String(body.nome || "anexo").trim();
+  const payload = { action:"uploadAnexoDespesaWorker", internalSecret:env.GAS_UPLOAD_SECRET, evento, numero, nome:nomeArquivo, mimeType:body.mimeType, arquivoBase64:body.arquivoBase64 };
   try {
     const upstream = await fetch(env.GAS_WEBAPP_URL, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(payload), redirect:"follow" });
     const raw = await upstream.text();
     let result;
-    try { result = JSON.parse(raw); } catch (_) { return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida."},502); }
+    try { result = JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida; o resultado do upload é indeterminado."); }
     if (!upstream.ok || !result.sucesso) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível enviar o arquivo ao Google Drive."},502);
+    if (!result.dados?.fileId) throw new Error("O Google Apps Script não confirmou o identificador do arquivo; o resultado do upload é indeterminado.");
     return resposta({sucesso:true,dados:result.dados});
   } catch (error) {
-    console.error("ERRO NO PROXY DE UPLOAD DRIVE:",error?.message||String(error));
-    return resposta({sucesso:false,mensagem:"Falha na comunicação com o Google Drive."},502);
+    console.error("ERRO NO PROXY DE UPLOAD DRIVE:",{erro:error?.message||String(error),uploadDriveIndeterminado:{evento,numero,nome:nomeArquivo}});
+    return resposta({sucesso:false,mensagem:"Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta desta despesa antes de tentar novamente para evitar anexos duplicados.",dados:{uploadDriveIndeterminado:true,evento,numero,nome:nomeArquivo,conferirPastaAntesDeReenviar:true}},502);
   }
 }
 
@@ -4406,7 +4440,7 @@ async function uploadAnexoPatrocinioViaDrive(env, body) {
   try {
     const upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow"});
     const raw = await upstream.text(); let result;
-    try { result = JSON.parse(raw); } catch (_) { return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida."},502); }
+    try { result = JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida; o resultado do upload é indeterminado."); }
     if (!upstream.ok || !result.sucesso || !result.dados?.fileId) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível enviar o comprovante ao Google Drive."},502);
     arquivoDrive = result.dados;
     const attachmentId = crypto.randomUUID();
@@ -4422,8 +4456,10 @@ async function uploadAnexoPatrocinioViaDrive(env, body) {
       sucesso:false,
       mensagem:arquivoDrive
         ? "O comprovante foi enviado ao Google Drive, mas não foi possível registrar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
-        : "Falha na comunicação com o Google Drive.",
-      dados:arquivoDrive ? {arquivoPreservado:true,eventId:evento,recebimentoId,fileId:arquivoDrive.fileId,nome:arquivoDrive.nome||nome} : undefined
+        : "Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta deste recebimento antes de tentar novamente para evitar comprovantes duplicados.",
+      dados:arquivoDrive
+        ? {arquivoPreservado:true,eventId:evento,recebimentoId,fileId:arquivoDrive.fileId,nome:arquivoDrive.nome||nome}
+        : {uploadDriveIndeterminado:true,eventId:evento,recebimentoId,nome,conferirPastaAntesDeReenviar:true}
     },502);
   }
 }
