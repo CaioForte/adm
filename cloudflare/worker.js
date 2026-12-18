@@ -855,7 +855,7 @@ async function obterAnexoChecklist(request, env) {
     if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) return resposta({sucesso:false,mensagem:"Integração com Google Drive não configurada no Worker."},503);
     const fileId = storageRef.slice(6);
     try {
-      const upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"getChecklistAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId}),redirect:"follow"});
+      const upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"getChecklistAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId,eventId:file.event_id,checklistId:file.checklist_id,itemId:file.checklist_item_id}),redirect:"follow"});
       const raw = await upstream.text(); let result;
       try { result = JSON.parse(raw); } catch (_) { return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida ao consultar o anexo."},502); }
       if (!upstream.ok || !result.sucesso || !result.dados?.base64) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível obter o anexo no Google Drive."},502);
@@ -4117,7 +4117,7 @@ async function obterArquivoAnexoDespesa(request, env) {
 
   // Autoriza somente arquivos realmente vinculados a uma parcela de despesa do evento.
   const vinculo = await env.DB.prepare(`
-    SELECT a.drive_file_id
+    SELECT a.drive_file_id,e.expense_number
     FROM expense_payment_attachments a
     JOIN expense_payments p ON p.id=a.payment_id
     JOIN expenses e ON e.id=p.expense_id
@@ -4134,7 +4134,7 @@ async function obterArquivoAnexoDespesa(request, env) {
     const upstream = await fetch(env.GAS_WEBAPP_URL, {
       method:"POST",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
-      body:JSON.stringify({action:"getExpenseFileWorker", internalSecret:env.GAS_UPLOAD_SECRET, fileId}),
+      body:JSON.stringify({action:"getExpensePaymentAttachmentWorker", internalSecret:env.GAS_UPLOAD_SECRET, fileId, evento, numero:vinculo.expense_number}),
       redirect:"follow"
     });
     const raw = await upstream.text();
