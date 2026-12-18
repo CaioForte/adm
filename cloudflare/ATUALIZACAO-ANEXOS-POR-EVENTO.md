@@ -97,3 +97,6 @@ As respostas administrativas de despesas e patrocínios não expõem mais os cam
 - Testes estáticos de isolamento e preservação estão em `tests/attachments-event-isolation.test.mjs`.
 - Inscrições: se o upload terminar no Drive, mas a gravação do vínculo no D1 falhar, o Worker informa o ID preservado para reconciliação manual.
 - O fluxo legado de upload de inscrição não retorna mais URL direta do Drive e exige o código do evento; não assume MTB2026 como padrão.
+
+- Validação de conteúdo dos uploads: Worker e Apps Script verificam tamanho real (até 5 MB), Base64, MIME permitido e assinatura binária para PDF, JPG, PNG e WEBP (quando permitido pelo módulo). Isso impede que apenas a extensão ou o MIME declarado pelo navegador determine o tipo real do arquivo. O GPX segue fluxo próprio de percurso.
+- Os testes automatizados incluem fixtures binárias válidas e inválidas para os validadores, inclusive bytes assinados retornados pelo Apps Script.
