@@ -436,6 +436,6 @@ test("todos os uploads novos no Apps Script aplicam política privada sem silenc
 test("listagem de anexos legados não altera permissões no Google Drive", () => {
   const listar = functionSource(codigo, "listarArquivosDrive_");
   assert.doesNotMatch(listar, /garantirArquivoPrivadoDrive_/);
-  assert.doesNotMatch(listar, /setSharing\\(/);
+  assert.doesNotMatch(listar, /setSharing\(/);
   assert.match(listar, /Listagem não altera permissões/);
 });
