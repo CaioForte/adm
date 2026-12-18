@@ -3419,6 +3419,37 @@ async function excluirDespesaD1(env, body) {
   try {
     const atual = await env.DB.prepare("SELECT id FROM expenses WHERE event_id = ? AND expense_number = ? LIMIT 1").bind(evento, numero).first();
     if (!atual) return resposta({ sucesso: false, mensagem: "Despesa não encontrada." }, 404);
+
+    // Falha fechada: antes de excluir, verifica a pasta real no Drive.
+    if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) {
+      return resposta({ sucesso: false, mensagem: "Não foi possível verificar os anexos no Google Drive. A despesa foi preservada." }, 503);
+    }
+    const checkResponse = await fetch(env.GAS_WEBAPP_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "checkExpenseAttachmentsWorker",
+        internalSecret: env.GAS_UPLOAD_SECRET,
+        evento,
+        numero
+      }),
+      redirect: "follow"
+    });
+    const checkRaw = await checkResponse.text();
+    let checkResult;
+    try { checkResult = JSON.parse(checkRaw); }
+    catch (_) { return resposta({ sucesso: false, mensagem: "O Google Apps Script retornou uma resposta inválida. A despesa foi preservada." }, 502); }
+    if (!checkResponse.ok || checkResult.sucesso !== true || !checkResult.dados) {
+      return resposta({ sucesso: false, mensagem: checkResult.mensagem || "Não foi possível verificar os anexos no Google Drive. A despesa foi preservada." }, 502);
+    }
+    if (checkResult.dados.possuiAnexos === true || Number(checkResult.dados.quantidade || 0) > 0) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Esta despesa possui arquivos no Google Drive. Para preservar os documentos, a exclusão foi bloqueada. Arquive a despesa ou transfira os anexos por um procedimento seguro.",
+        dados: { evento, numero, quantidadeAnexos: Number(checkResult.dados.quantidade || 0) }
+      }, 409);
+    }
+
     await env.DB.prepare("DELETE FROM expenses WHERE event_id = ? AND expense_number = ?").bind(evento, numero).run();
     return resposta({ sucesso: true, mensagem: "Despesa excluída com sucesso.", dados: { numero, evento } });
   } catch (erro) {
@@ -4350,6 +4381,17 @@ async function gerenciarPatrocinios(request, env) {
     if (body.action === "excluirPatrocinio") {
       const id = String(body.id || "");
       if (!id) return resposta({sucesso:false,mensagem:"Identificador do recebimento inválido."},400);
+      const atual = await env.DB.prepare("SELECT id,proof_file_id,proof_url FROM sponsorship_receipts WHERE id=? AND event_id=?").bind(id,evento).first();
+      if (!atual) return resposta({sucesso:false,mensagem:"Recebimento não encontrado."},404);
+      const anexos = await env.DB.prepare("SELECT COUNT(*) AS total FROM sponsorship_receipt_attachments WHERE receipt_id=? AND event_id=?").bind(id,evento).first();
+      const quantidadeAnexos = Number(anexos?.total || 0);
+      if (quantidadeAnexos > 0 || String(atual.proof_file_id || "").trim() || String(atual.proof_url || "").trim()) {
+        return resposta({
+          sucesso:false,
+          mensagem:"Este recebimento possui comprovante(s) vinculado(s). Para preservar os documentos, a exclusão foi bloqueada. Arquive o recebimento ou transfira os anexos por um procedimento seguro.",
+          dados:{id,quantidadeAnexos,possuiComprovanteLegado:Boolean(String(atual.proof_file_id || "").trim() || String(atual.proof_url || "").trim())}
+        },409);
+      }
       const result = await env.DB.prepare("DELETE FROM sponsorship_receipts WHERE id=? AND event_id=?").bind(id,evento).run();
       if (!Number(result.meta?.changes || 0)) return resposta({sucesso:false,mensagem:"Recebimento não encontrado."},404);
       return resposta({sucesso:true,mensagem:"Recebimento excluído.",dados:{id}});
