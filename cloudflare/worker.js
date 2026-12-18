@@ -3639,17 +3639,22 @@ async function chamarGasArquivoInscricao(env, payload) {
   return result.dados || {};
 }
 
-async function sincronizarDocumentosInscricaoDrive(env, inscricao) {
+async async function sincronizarDocumentosInscricaoDrive(env, inscricao) {
   const dados = await chamarGasArquivoInscricao(env, { action:"listRegistrationFilesWorker", evento:inscricao.event_id, numero:inscricao.registration_number, cpf:inscricao.cpf || "" });
   const arquivos = Array.isArray(dados.arquivos) ? dados.arquivos : [];
+  const fileIdsAtivos = new Set();
   for (const arquivo of arquivos) {
     const fileId = String(arquivo.fileId || "").trim();
     if (!fileId) continue;
+    fileIdsAtivos.add(fileId);
     const existente = await env.DB.prepare("SELECT id FROM registration_documents WHERE registration_id=? AND object_key=? LIMIT 1").bind(inscricao.id,"drive:"+fileId).first();
     if (existente) continue;
     await env.DB.prepare(`INSERT INTO registration_documents (id,registration_id,file_name,object_key,content_type) VALUES (?,?,?,?,?)`)
       .bind(`RDOC-${crypto.randomUUID().toUpperCase()}`,inscricao.id,String(arquivo.nome||"Documento"),"drive:"+fileId,String(arquivo.mimeType||"application/octet-stream")).run();
   }
+  // O D1 pode conter vínculos antigos cujo arquivo foi movido ou enviado à lixeira.
+  // Não apagamos esses metadados: apenas deixamos de exibi-los como arquivos disponíveis.
+  return fileIdsAtivos;
 }
 
 async function gerenciarDocumentoInscricao(request, env) {
@@ -3672,9 +3677,9 @@ async function gerenciarDocumentoInscricao(request, env) {
   const fileName = String(body.fileName||body.nome||"").trim();
   try {
     if (action === "listar") {
-      await sincronizarDocumentosInscricaoDrive(env,inscricao);
+      const fileIdsAtivos = await sincronizarDocumentosInscricaoDrive(env,inscricao);
       const docs = await env.DB.prepare("SELECT file_name,object_key,content_type FROM registration_documents WHERE registration_id=? ORDER BY created_at").bind(inscricao.id).all();
-      return resposta({sucesso:true,dados:{arquivos:(docs.results||[]).filter(d=>String(d.object_key||"").startsWith("drive:")).map(d=>({nome:d.file_name,fileId:String(d.object_key).slice(6),mimeType:d.content_type||"application/octet-stream",viaWorker:true}))}});
+      return resposta({sucesso:true,dados:{arquivos:(docs.results||[]).filter(d=>String(d.object_key||"").startsWith("drive:") && fileIdsAtivos.has(String(d.object_key).slice(6))).map(d=>({nome:d.file_name,fileId:String(d.object_key).slice(6),mimeType:d.content_type||"application/octet-stream",viaWorker:true}))}});
     }
     if (action !== "upload") return resposta({sucesso:false,mensagem:"Ação de documento inválida."},400);
     const mimeType = String(body.mimeType||"").trim().toLowerCase();
