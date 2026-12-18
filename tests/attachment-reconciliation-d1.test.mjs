@@ -51,9 +51,12 @@ test("coletor normaliza registros de todos os módulos", async () => {
   ];
   rowsByQuery[queries.sponsorships] = [{eventId:"MTB2026",module:"PATROCINIOS",recordId:"Patrocínio-002",fileId:"proof-2",fileName:"recibo.pdf"}];
   const result = await collectD1AttachmentInventory(fakeDb(rowsByQuery), "MTB2026");
-  assert.equal(result.links.length, 2);
+  assert.equal(result.links.length, 3);
   assert.equal(result.links[0].fileId, "doc-1");
-  assert.equal(result.links[1].recordId, "Patrocínio-002");
+  assert.equal(result.links[0].duplicateLink, false);
+  assert.equal(result.links[1].fileId, "doc-2");
+  assert.equal(result.links[1].duplicateLink, true);
+  assert.equal(result.links[2].recordId, "Patrocínio-002");
 });
 
 test("falha em qualquer consulta interrompe a coleta sem declarar inventário completo", async () => {
