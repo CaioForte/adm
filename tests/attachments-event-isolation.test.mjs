@@ -246,7 +246,7 @@ test("checklist mantém a validação de assinatura antes de chamar o Apps Scrip
 
 
 test("validador do Worker aceita assinaturas reais e rejeita MIME adulterado", () => {
-  const validate = runInNewContext("(" + functionSource(worker, "validarArquivoUploadBase64") + ")");
+  const validate = runInNewContext("(" + functionSource(worker, "validarArquivoUploadBase64") + ")", { atob: (value) => Buffer.from(value,"base64").toString("binary") });
   const encode = (bytes) => Buffer.from(bytes).toString("base64");
   const fixtures = [
     ["application/pdf",[0x25,0x50,0x44,0x46,0x2D,0x31]],
