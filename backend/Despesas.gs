@@ -1994,16 +1994,17 @@ function uploadAnexoChecklist_(body) {
 function uploadAnexoPatrocinio_(body) {
   const evento = String(body.evento || "").trim().toUpperCase();
   const recebimentoId = String(body.recebimentoId || "").trim();
+  const numeroRecebimento = Number(body.numeroRecebimento || 0);
   const nomeOriginal = String(body.nome || "comprovante").trim();
   const mimeType = String(body.mimeType || "application/octet-stream").trim().toLowerCase();
   const base64 = String(body.arquivoBase64 || "").trim();
-  if (!evento || evento.length > 100 || !recebimentoId) throw new Error("Evento ou recebimento inválido.");
+  if (!evento || evento.length > 100 || !recebimentoId || !Number.isSafeInteger(numeroRecebimento) || numeroRecebimento < 1) throw new Error("Evento ou recebimento inválido.");
   if (!base64) throw new Error("Arquivo não informado.");
   if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) throw new Error("Formato não permitido. Envie PDF, JPG ou PNG.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const bytes = Utilities.base64Decode(base64);
   if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O anexo deve ter no máximo 5 MB.");
-  const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + recebimentoId, true);
+  const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + String(numeroRecebimento).padStart(3, "0"), true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const nomeFinal = "ANEXO-PATROCINIO-" + Date.now() + extensao;
   const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
@@ -2013,9 +2014,10 @@ function uploadAnexoPatrocinio_(body) {
 function obterAnexoPatrocinioWorker_(body) {
   const evento = String(body.evento || "").trim().toUpperCase();
   const recebimentoId = String(body.recebimentoId || "").trim();
+  const numeroRecebimento = Number(body.numeroRecebimento || 0);
   const fileId = String(body.fileId || "").trim();
-  if (!evento || !recebimentoId || !fileId) throw new Error("Evento, recebimento e arquivo são obrigatórios.");
-  const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + recebimentoId, false);
+  if (!evento || !recebimentoId || !Number.isSafeInteger(numeroRecebimento) || numeroRecebimento < 1 || !fileId) throw new Error("Evento, recebimento e arquivo são obrigatórios.");
+  const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + String(numeroRecebimento).padStart(3, "0"), false);
   const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
   if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo não pertence ao recebimento informado.");
   const blob = arquivo.getBlob();
