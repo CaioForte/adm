@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectD1AttachmentInventory, getAttachmentReconciliationQueries } from "../cloudflare/attachment-reconciliation-d1.js";
+import { collectD1AttachmentInventory, getAttachmentReconciliationQueries, getAttachmentReconciliationSchemaRequirements, validateAttachmentReconciliationSchema } from "../cloudflare/attachment-reconciliation-d1.js";
 
 function fakeDb(rowsByQuery = {}) {
   const calls = [];
@@ -72,4 +72,28 @@ test("rejeita linhas sem fileId para evitar inventário parcial silencioso", asy
   for (const sql of Object.values(queries)) rowsByQuery[sql] = [];
   rowsByQuery[queries.routes] = [{eventId:"MTB2026",module:"PERCURSO",recordId:"Percurso-x",fileId:""}];
   await assert.rejects(() => collectD1AttachmentInventory(fakeDb(rowsByQuery), "MTB2026"), /fileId vazio/);
+});
+
+test("schema validator confirma tabelas e colunas exigidas em modo somente leitura", async () => {
+  const schema = getAttachmentReconciliationSchemaRequirements();
+  const db = { prepare(sql) {
+    assert.match(sql, /^PRAGMA table_info\([a-z_]+\)$/);
+    const table = sql.match(/^PRAGMA table_info\(([a-z_]+)\)$/)[1];
+    return { async all() { return { results:(schema[table] || []).map(name => ({name})) }; } };
+  }};
+  const result = await validateAttachmentReconciliationSchema(db);
+  assert.equal(result.valid, true);
+  assert.equal(result.readOnly, true);
+  assert.equal(result.tables, 11);
+});
+
+test("schema validator rejeita tabela ou coluna ausente antes da coleta", async () => {
+  const db = { prepare(sql) {
+    const table = sql.match(/^PRAGMA table_info\(([a-z_]+)\)$/)[1];
+    return { async all() {
+      if (table === "expense_payment_attachments") return {results:[{name:"payment_id"},{name:"drive_file_id"}]};
+      return {results:[]};
+    }};
+  }};
+  await assert.rejects(() => validateAttachmentReconciliationSchema(db), /Schema D1 incompatível/);
 });
