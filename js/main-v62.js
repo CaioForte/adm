@@ -6906,15 +6906,22 @@ if (observacaoPagamento) {
 	   const historicoEl = document.getElementById("detailExpensePaymentHistory");
   if (historicoEl) {
     const pagamentos = Array.isArray(despesa.pagamentos) ? despesa.pagamentos : [];
-    historicoEl.innerHTML = pagamentos.length ? pagamentos.map((pag, idx) => `
+    const numeroDespesaAnexo = Number(despesa.numero || despesa.expense_number || 0);
+    historicoEl.innerHTML = pagamentos.length ? pagamentos.map((pag, idx) => {
+      const anexosParcela = Array.isArray(pag.anexos) ? pag.anexos : [];
+      return `
       <div style="border:1px solid #e4e9e5;border-radius:10px;padding:12px;">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <strong>Parcela ${idx+1} · ${moedaDespesa && Number(pag.valor||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}</strong>
           <span>${esc(pag.data||"-")} · ${esc(pag.forma||"-")}</span>
         </div>
-        ${pag.observacao ? `<p style="margin:8px 0;">${esc(pag.observacao)}</p>` : ""}
-        ${(pag.anexos||[]).length ? (pag.anexos||[]).map(a => `<div style="margin-top:7px;padding-top:7px;border-top:1px solid #edf0ed;"><strong style="font-size:12px;">${esc(a.descricao)}</strong><br><small>${esc(a.nome)} · Arquivo salvo no Google Drive</small></div>`).join("") : `<small style="color:#78827c;">Sem anexos nesta parcela.</small>`}
-      </div>`).join("") : "Nenhuma parcela registrada.";
+        ${anexosParcela.length ? `<div style="display:flex;flex-direction:column;align-items:flex-start;gap:7px;margin-top:9px;">${anexosParcela.map(a => {
+          const fileId = String(a.fileId || "").trim();
+          return `<div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;">${a.descricao ? `<small>${esc(a.descricao)}</small>` : ""}${fileId ? `<button type="button" class="secondary small" data-expense-file="${esc(fileId)}" data-expense-event="${esc(EVENTO_ATUAL)}" data-expense-number="${esc(numeroDespesaAnexo)}" style="display:inline-flex;align-items:center;">VER ANEXO</button>` : `<small style="color:#c66;">Identificador do arquivo indisponível</small>`}</div>`;
+        }).join("")}</div>` : `<small style="display:block;margin-top:8px;color:#78827c;">Sem anexos nesta parcela.</small>`}
+        ${pag.observacao ? `<p style="margin:8px 0 0;">${esc(pag.observacao)}</p>` : ""}
+      </div>`;
+    }).join("") : "Nenhuma parcela registrada.";
   }
 
   const modal =
@@ -6946,25 +6953,27 @@ if (observacaoPagamento) {
       });
       const anexosDrive = Array.isArray(respostaAnexos?.anexos) ? respostaAnexos.anexos : [];
       const pagamentosDespesa = Array.isArray(despesa.pagamentos) ? despesa.pagamentos : [];
-      const anexosPagamento = pagamentosDespesa.flatMap((pag, indice) =>
-        (Array.isArray(pag.anexos) ? pag.anexos : []).map(anexo => ({
-          ...anexo, parcela: indice + 1, dataParcela: pag.data || ""
-        }))
+      const idsAnexosPagamento = new Set(
+        pagamentosDespesa.flatMap(pag =>
+          (Array.isArray(pag.anexos) ? pag.anexos : [])
+            .map(anexo => String(anexo.fileId || "").trim())
+            .filter(Boolean)
+        )
       );
-      const metadadosPagamento = new Map(anexosPagamento.map(anexo => [String(anexo.fileId || ""), anexo]));
-      if (!anexosDrive.length) {
-        areaAnexos.innerHTML = `<span style="color:#78827c;">Nenhum anexo encontrado nesta despesa.</span>`;
+      // Esta área mostra exclusivamente arquivos anexados diretamente em Editar despesa.
+      const anexosDiretos = anexosDrive.filter(anexo =>
+        !idsAnexosPagamento.has(String(anexo.fileId || "").trim())
+      );
+      if (!anexosDiretos.length) {
+        areaAnexos.innerHTML = `<span style="color:#78827c;">Nenhum arquivo anexado diretamente à despesa.</span>`;
       } else {
-        areaAnexos.innerHTML = anexosDrive.map(anexo => {
+        areaAnexos.innerHTML = anexosDiretos.map(anexo => {
           const fileId = String(anexo.fileId || "").trim();
-          const pagamento = metadadosPagamento.get(fileId);
-          const titulo = pagamento ? esc(pagamento.descricao || "Comprovante de pagamento") : "Anexo da despesa";
-          const detalhe = pagamento ? `Parcela ${pagamento.parcela}${pagamento.dataParcela ? ` · ${esc(pagamento.dataParcela)}` : ""}` : "Documento anexado à despesa";
           return `
             <div class="expense-attachment-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
               <div class="expense-attachment-info" style="min-width:0;">
-                <strong>${titulo}</strong>
-                <small style="display:block;">${detalhe}</small>
+                <strong>Anexo da despesa</strong>
+                <small style="display:block;">Documento anexado pelo modal Editar despesa</small>
                 <small style="display:block;">${esc(anexo.nome || "Arquivo")}</small>
               </div>
               ${fileId ? `<button type="button" class="secondary small" data-expense-file="${esc(fileId)}" data-expense-event="${esc(EVENTO_ATUAL)}" data-expense-number="${esc(Number(despesa.numero || despesa.expense_number || 0))}" style="display:inline-flex;align-items:center;">VER ANEXO</button>` : `<small style="color:#c66;">Identificador do arquivo indisponível</small>`}
