@@ -50,7 +50,7 @@ Configuração necessária no Worker QA: `APP_ENV=QA`, `QA_ATTACHMENT_RECONCILIA
 
 ## Limitações conhecidas
 
-- As consultas D1 derivam do schema de referência e dos usos atuais no Worker; precisam ser executadas contra D1 QA provisionado para confirmar compatibilidade com o schema efetivamente aplicado.
+- Antes das consultas, o orquestrador executa `PRAGMA table_info` somente leitura em 11 tabelas e exige todas as colunas utilizadas. As consultas D1 derivam dos usos atuais no Worker; precisam ser executadas contra D1 QA provisionado para confirmar compatibilidade com o schema efetivamente aplicado. O schema de referência versionado não contém todas as tabelas atuais de despesas, então o validador deve apontar qualquer ausência sem tentar criar tabelas.
 - A consulta de inscrições usa `registration_number` convertido para número para formar a pasta-base. Inscrições de dupla compartilham pasta; o SQL agrupa por pasta/fileId e compara `COUNT(*)` com `COUNT(DISTINCT registration_id)`. Assim, o mesmo arquivo vinculado uma vez a cada atleta da dupla é consolidado como um único arquivo físico; repetição dentro do mesmo registro continua marcada como `DUPLICATE_LINK`.
 - A reconciliação de patrocínios inclui `proof_file_id` legado. `proof_url` sem fileId não pode ser verificado automaticamente.
 - O coletor Drive usa os iteradores do DriveApp; limites de varredura interrompem a execução. Para volumes acima dos limites, será necessário implementar paginação controlada via Drive API no ambiente QA.
