@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { reconcileAttachmentsForProduction } from "../cloudflare/attachment-reconciliation-qa.js";
+import { reconcileAttachmentsForProduction } from "../cloudflare/attachment-reconciliation-production.js";
 import { getAttachmentReconciliationQueries, getAttachmentReconciliationSchemaRequirements } from "../cloudflare/attachment-reconciliation-d1.js";
 
 function dbWithEmptyRows() {
@@ -39,7 +39,7 @@ test("orquestra D1 e GAS PRODUCAO e retorna relatório somente leitura",async()=
 });
 
 test("bloqueia ambiente que não seja PRODUCAO ou feature flag ausente",async()=>{
-  await assert.rejects(()=>reconcileAttachmentsForProduction({...env(),APP_ENV:"PRODUCAO"},event),/somente no Worker PRODUCAO/);
+  await assert.rejects(()=>reconcileAttachmentsForProduction({...env(),APP_ENV:"QA"},event),/somente no Worker PRODUCAO/);
   await assert.rejects(()=>reconcileAttachmentsForProduction({...env(),ATTACHMENT_RECONCILIATION_ENABLED:"false"},event),/somente no Worker PRODUCAO/);
 });
 
@@ -49,7 +49,7 @@ test("rejeita URL de Apps Script que não seja Web App HTTPS",async()=>{
 });
 
 test("falha sem Binding D1 PRODUCAO, segredo ou URL",async()=>{
-  await assert.rejects(()=>reconcileAttachmentsForProduction({...env(),DB:null},event),/Binding Binding D1 PRODUCAO/);
+  await assert.rejects(()=>reconcileAttachmentsForProduction({...env(),DB:null},event),/Binding D1 PRODUCAO/);
   await assert.rejects(()=>reconcileAttachmentsForProduction({...env(),GAS_UPLOAD_SECRET:""},event),/Segredo/);
   await assert.rejects(()=>reconcileAttachmentsForProduction({...env(),GAS_WEBAPP_URL:""},event),/URL do Apps Script/);
 });
