@@ -1906,6 +1906,17 @@ function pagarDespesa_(token, dados) {
 /* =====================================================
    UPLOAD DE COMPROVANTE DE PATROCÍNIO
    ===================================================== */
+function obterPastaFilhaChecklistUnica_(pastaPai, nome, criar) {
+  if (!pastaPai) throw new Error("Pasta principal do checklist não encontrada.");
+  const pastas = pastaPai.getFoldersByName(nome);
+  if (!pastas.hasNext()) return criar ? pastaPai.createFolder(nome) : null;
+  const pasta = pastas.next();
+  if (pastas.hasNext()) {
+    throw new Error("Há pastas duplicadas com o nome \"" + nome + "\" dentro do checklist. Corrija a duplicidade antes de continuar.");
+  }
+  return pasta;
+}
+
 function uploadAnexoChecklist_(body) {
   const evento = String(body.eventId || "").trim().toUpperCase();
   const checklistId = Number(body.checklistId || 0);
@@ -1922,10 +1933,7 @@ function uploadAnexoChecklist_(body) {
   const checklistFolder = obterPastaEventoModuloRegistro_(
     evento, "CHECKLIST", "Checklist-" + String(checklistId).padStart(3, "0"), true
   );
-  const itemFolder = (function(parent, name) {
-    const folders = parent.getFoldersByName(name);
-    return folders.hasNext() ? folders.next() : parent.createFolder(name);
-  })(checklistFolder, "Item-" + String(itemId).padStart(3, "0"));
+  const itemFolder = obterPastaFilhaChecklistUnica_(checklistFolder, "Item-" + String(itemId).padStart(3, "0"), true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const nomeFinal = "ANEXO-CHECKLIST-" + checklistId + "-ITEM-" + itemId + "-" + Date.now() + extensao;
   const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
@@ -1976,9 +1984,9 @@ function obterAnexoChecklistWorker_(body) {
   if (!evento || !Number.isSafeInteger(checklistId) || checklistId < 1 || !Number.isSafeInteger(itemId) || itemId < 1 || !fileId) throw new Error("Vínculo do anexo de checklist inválido.");
   const pastaChecklist = obterPastaEventoModuloRegistro_(evento, "CHECKLIST", "Checklist-" + String(checklistId).padStart(3, "0"), false);
   if (!pastaChecklist) throw new Error("Pasta do checklist não encontrada.");
-  const pastasItem = pastaChecklist.getFoldersByName("Item-" + String(itemId).padStart(3, "0"));
-  if (!pastasItem.hasNext()) throw new Error("Pasta do item não encontrada.");
-  const arquivo = obterArquivoDaPastaRegistro_(pastasItem.next(), fileId);
+  const pastaItem = obterPastaFilhaChecklistUnica_(pastaChecklist, "Item-" + String(itemId).padStart(3, "0"), false);
+  if (!pastaItem) throw new Error("Pasta do item não encontrada.");
+  const arquivo = obterArquivoDaPastaRegistro_(pastaItem, fileId);
   if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo não pertence ao item do checklist informado.");
   const blob = arquivo.getBlob(), bytes = blob.getBytes();
   return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
