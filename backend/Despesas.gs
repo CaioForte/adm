@@ -86,14 +86,7 @@ function criarDespesa_(
       .toUpperCase();
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   /* =====================================================
@@ -424,14 +417,7 @@ function editarDespesa_(
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   /* =====================================================
@@ -905,33 +891,9 @@ function uploadAnexoDespesa_(body, sessaoValidadaPeloWorker) {
 
   try {
 
-    const root =
-      DriveApp.getFolderById(
-        DRIVE_ROOT_FOLDER_ID
-      );
-
-
-    const folderName =
-      "DESPESA-" +
-      String(numero)
-        .padStart(
-          3,
-          "0"
-        );
-
-
-    const folders =
-      root.getFoldersByName(
-        folderName
-      );
-
-
-    const folder =
-      folders.hasNext()
-        ? folders.next()
-        : root.createFolder(
-            folderName
-          );
+    const folder = obterPastaEventoModuloRegistro_(
+      evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), true
+    );
 
 
     const nomeLimpo =
@@ -1149,42 +1111,10 @@ function listarAnexosDespesa_(
      LOCALIZA A PASTA
      ===================================================== */
 
-  const root =
-    DriveApp.getFolderById(
-      DRIVE_ROOT_FOLDER_ID
-    );
-
-
-  const folderName =
-    "DESPESA-" +
-    String(numero)
-      .padStart(
-        3,
-        "0"
-      );
-
-
-  const folders =
-    root.getFoldersByName(
-      folderName
-    );
-
-
-  /*
-   * Despesa pode existir sem anexos.
-   */
-
-  if (!folders.hasNext()) {
-
-    return {
-      anexos: []
-    };
-
-  }
-
-
-  const folder =
-    folders.next();
+  const folder = obterPastaEventoModuloRegistro_(
+    evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false
+  );
+  if (!folder) return { anexos: [] };
 
 
   const files =
