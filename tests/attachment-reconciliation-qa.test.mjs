@@ -8,7 +8,7 @@ function dbWithEmptyRows() {
   const schema = getAttachmentReconciliationSchemaRequirements();
   return { prepare(sql) {
     if (sql.startsWith("PRAGMA table_info(")) {
-      const match = /^PRAGMA table_info\(([a-z_]+)\\)$/.exec(sql);
+      const match = /^PRAGMA table_info\(([a-z_]+)\)$/.exec(sql);
       const table = match?.[1];
       return { async all() { return { results:(schema[table] || []).map(name => ({name})) }; } };
     }
