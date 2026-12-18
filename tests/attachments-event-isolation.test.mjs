@@ -191,3 +191,20 @@ test("patrocínios: novos vínculos legados de Drive/URL não podem ser injetado
   assert.match(handler, /INSERT INTO sponsorship_receipts \(id,event_id,receipt_number,sponsor_name,amount_cents,received_date,payment_method,notes,created_by\)/);
   assert.match(handler, /SELECT id,proof_file_id,proof_url FROM sponsorship_receipts WHERE id=\? AND event_id=\?/);
 });
+
+
+test("Google Drive: pastas duplicadas de evento, módulo ou registro são rejeitadas", () => {
+  const helper = functionSource(codigo, "obterPastaEventoModuloRegistro_");
+  assert.match(helper, /getFoldersByName\(nome\)/);
+  assert.match(helper, /existentes\.hasNext\(\)/);
+  assert.match(helper, /pastas duplicadas/);
+  assert.match(helper, /modulosPermitidos/);
+  assert.match(helper, /A-Z0-9_-/);
+});
+
+test("política de preservação: nenhum fluxo revisado envia arquivos à lixeira", () => {
+  for (const source of [codigo, despesas]) {
+    assert.doesNotMatch(source, /setTrashed\s*\(\s*true\s*\)/);
+    assert.doesNotMatch(source, /Drive\.Files\.remove/);
+  }
+});
