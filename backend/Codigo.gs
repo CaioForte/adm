@@ -5117,103 +5117,49 @@ function validarInscricao_(token, id) {
  * da inscrição. Não exigimos CPF no nome: documentos legados podem ter
  * nomenclaturas diferentes.
  */
-/*
- * Documentos de inscrição: RAIZ / EVENTO / INSCRICAO-XXX.
- * Compatibilidade: os documentos antigos pertencem somente ao MTB2026.
- * A leitura consulta a pasta nova e, para MTB2026, também a pasta legada.
- * Novos uploads são sempre gravados na estrutura separada por evento.
- */
-function normalizarEventoPastaInscricao_(evento) {
-  const eventoSeguro = String(evento || "").trim().toUpperCase();
-  if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) {
-    throw new Error("Evento inválido para os documentos da inscrição.");
-  }
-  return eventoSeguro;
-}
-
-function obterPastaEventoInscricao_(evento, criar) {
-  const eventoSeguro = normalizarEventoPastaInscricao_(evento);
+function obterPastaInscricaoWorker_(numero, criar) {
+  const numeroSeguro = String(numero || "").trim();
+  if (!numeroSeguro) throw new Error("Número da inscrição não informado.");
   const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const pastas = root.getFoldersByName(eventoSeguro);
-  if (pastas.hasNext()) return pastas.next();
-  return criar ? root.createFolder(eventoSeguro) : null;
-}
-
-function obterPastaInscricaoWorker_(numero, criar, evento) {
-  const numeroSeguro = String(numero || "").trim();
-  if (!/^\d{1,12}$/.test(numeroSeguro)) throw new Error("Número da inscrição inválido.");
-  const pastaEvento = obterPastaEventoInscricao_(evento, criar);
-  if (!pastaEvento) return null;
-  const nomePasta = "INSCRICAO-" + numeroSeguro.padStart(3, "0");
-  const pastas = pastaEvento.getFoldersByName(nomePasta);
-  if (pastas.hasNext()) return pastas.next();
-  return criar ? pastaEvento.createFolder(nomePasta) : null;
-}
-
-function obterPastasInscricaoLeitura_(numero, evento) {
-  const numeroSeguro = String(numero || "").trim();
-  if (!/^\d{1,12}$/.test(numeroSeguro)) throw new Error("Número da inscrição inválido.");
-  const eventoSeguro = normalizarEventoPastaInscricao_(evento);
-  const nomePasta = "INSCRICAO-" + numeroSeguro.padStart(3, "0");
-  const pastas = [];
-  const pastaEvento = obterPastaEventoInscricao_(eventoSeguro, false);
-  if (pastaEvento) {
-    const novas = pastaEvento.getFoldersByName(nomePasta);
-    if (novas.hasNext()) pastas.push(novas.next());
-  }
-
-  // As pastas antigas sem subpasta de evento contêm exclusivamente MTB2026.
-  if (eventoSeguro === "MTB2026") {
-    const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-    const legadas = root.getFoldersByName(nomePasta);
-    if (legadas.hasNext()) {
-      const pastaLegada = legadas.next();
-      if (!pastas.some(p => p.getId() === pastaLegada.getId())) pastas.push(pastaLegada);
-    }
-  }
-  return pastas;
+  const folderName = "INSCRICAO-" + numeroSeguro.padStart(3, "0");
+  const folders = root.getFoldersByName(folderName);
+  if (folders.hasNext()) return folders.next();
+  if (criar) return root.createFolder(folderName);
+  return null;
 }
 
 function listarAnexosInscricaoWorker_(body) {
   const numero = String(body.numero || "").trim();
-  const evento = normalizarEventoPastaInscricao_(body.evento);
-  const pastas = obterPastasInscricaoLeitura_(numero, evento);
+  const folder = obterPastaInscricaoWorker_(numero, false);
+  if (!folder) return { arquivos: [] };
+  const files = folder.getFiles();
   const arquivos = [];
-  const vistos = new Set();
-  pastas.forEach(function(pasta) {
-    const files = pasta.getFiles();
-    while (files.hasNext()) {
-      const file = files.next();
-      if (vistos.has(file.getId())) continue;
-      vistos.add(file.getId());
-      arquivos.push({
-        fileId: file.getId(),
-        nome: file.getName(),
-        mimeType: file.getMimeType() || "application/octet-stream",
-        tamanho: file.getSize()
-      });
-    }
-  });
+  while (files.hasNext()) {
+    const file = files.next();
+    arquivos.push({
+      fileId: file.getId(),
+      nome: file.getName(),
+      mimeType: file.getMimeType() || "application/octet-stream",
+      tamanho: file.getSize()
+    });
+  }
   return { arquivos: arquivos };
 }
 
 function obterAnexoInscricaoWorker_(body) {
   const numero = String(body.numero || "").trim();
-  const evento = normalizarEventoPastaInscricao_(body.evento);
   const fileId = String(body.fileId || "").trim();
   if (!fileId) throw new Error("Arquivo não informado.");
-  const pastas = obterPastasInscricaoLeitura_(numero, evento);
+  const folder = obterPastaInscricaoWorker_(numero, false);
+  if (!folder) throw new Error("Pasta da inscrição não encontrada.");
+  const files = folder.getFiles();
   let arquivo = null;
-  for (const pasta of pastas) {
-    const files = pasta.getFiles();
-    while (files.hasNext()) {
-      const candidato = files.next();
-      if (candidato.getId() === fileId) {
-        arquivo = candidato;
-        break;
-      }
+  while (files.hasNext()) {
+    const candidato = files.next();
+    if (candidato.getId() === fileId) {
+      arquivo = candidato;
+      break;
     }
-    if (arquivo) break;
   }
   if (!arquivo) throw new Error("O arquivo não pertence à inscrição informada.");
   const blob = arquivo.getBlob();
@@ -5302,16 +5248,19 @@ function excluirRouteGpxWorker_(body) {
 }
 
 function uploadAnexoInscricaoViaWorker_(body) {
-  const evento = normalizarEventoPastaInscricao_(body.evento);
+  const evento = String(body.evento || "").trim().toUpperCase();
   // Aceita tanto o número-base quanto identificadores com sufixo de atleta (ex.: 197-2).
   const numero = Number(String(body.numero || "").split("-")[0]);
   const nomeOriginal = String(body.nome || "documento").trim();
   const mimeType = String(body.mimeType || "application/octet-stream").trim();
   const base64 = String(body.arquivoBase64 || "").trim();
   const tipo = String(body.tipoDocumento || "DOCUMENTO").trim().toUpperCase();
-  if (!numero || !base64) throw new Error("Dados do documento da inscrição inválidos.");
+  if (!["MTB2026", "TRAIL2026"].includes(evento) || !numero || !base64) throw new Error("Dados do documento da inscrição inválidos.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
-  const folder = obterPastaInscricaoWorker_(numero, true, evento);
+  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
+  const folderName = "INSCRICAO-" + String(numero).padStart(3, "0");
+  const folders = root.getFoldersByName(folderName);
+  const folder = folders.hasNext() ? folders.next() : root.createFolder(folderName);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const cpf = String(body.cpf || "").replace(/\D/g, "");
   const atleta = sanitizarNomeArquivo_(body.nomeAtleta || "Atleta");
@@ -5346,8 +5295,6 @@ function uploadArquivo_(
       body.id || ''
     ).trim();
 
-  const evento =
-    normalizarEventoPastaInscricao_(body.evento || "MTB2026");
 
   const nomeOriginal =
     String(
@@ -5395,8 +5342,7 @@ function uploadArquivo_(
 
   const inscricao =
     obterInscricaoPorId_(
-      id,
-      evento
+      id
     );
 
 
@@ -5409,12 +5355,33 @@ function uploadArquivo_(
 
   try {
 
-    const folder =
-      obterPastaInscricaoWorker_(
-        id,
-        true,
-        evento
+    const root =
+      DriveApp.getFolderById(
+        DRIVE_ROOT_FOLDER_ID
       );
+
+
+    const folderName =
+      'INSCRICAO-' +
+      String(id)
+        .padStart(
+          3,
+          '0'
+        );
+
+
+    const folders =
+      root.getFoldersByName(
+        folderName
+      );
+
+
+    const folder =
+      folders.hasNext()
+        ? folders.next()
+        : root.createFolder(
+            folderName
+          );
 
 
     const extensao =
@@ -5542,47 +5509,120 @@ function listarArquivosDrive_(
   token,
   evento
 ) {
-  if (!DRIVE_ROOT_FOLDER_ID) return [];
+
+  if (
+    !DRIVE_ROOT_FOLDER_ID
+  ) {
+    return [];
+  }
+
 
   try {
-    const pastas = obterPastasInscricaoLeitura_(id, evento || "MTB2026");
+
+    const root =
+      DriveApp.getFolderById(
+        DRIVE_ROOT_FOLDER_ID
+      );
+
+
+    const folderName =
+      'INSCRICAO-' +
+      String(id)
+        .padStart(
+          3,
+          '0'
+        );
+
+
+    const folders =
+      root.getFoldersByName(
+        folderName
+      );
+
+
+    if (!folders.hasNext()) {
+      return [];
+    }
+
+
+    const folder =
+      folders.next();
+
+
+    const files =
+      folder.getFiles();
+
+
     const result = [];
-    const vistos = new Set();
 
-    pastas.forEach(function(folder) {
-      const files = folder.getFiles();
-      while (files.hasNext()) {
-        const file = files.next();
-        const fileId = file.getId();
-        if (vistos.has(fileId)) continue;
-        vistos.add(fileId);
 
-        // Documentos pessoais permanecem privados e são entregues pela rota autenticada.
-        try {
-          file.setSharing(
-            DriveApp.Access.PRIVATE,
-            DriveApp.Permission.VIEW
-          );
-        } catch (sharingError) {
-          console.log(
-            'Não foi possível reforçar a privacidade do arquivo ' +
-            fileId + ': ' + sharingError.message
-          );
-        }
+    while (
+      files.hasNext()
+    ) {
 
-        result.push({
-          id: fileId,
-          nome: file.getName(),
-          url: token ? gerarUrlArquivo_(token, fileId, id, evento) : '',
-          mimeType: file.getMimeType(),
-          tamanho: file.getSize()
-        });
+      const file =
+        files.next();
+
+
+      const fileId =
+        file.getId();
+
+      /*
+       * Documentos de inscrição contêm dados pessoais.
+       * Mantemos o arquivo PRIVADO e entregamos ao admin
+       * somente pela rota autenticada do Web App.
+       */
+      try {
+        file.setSharing(
+          DriveApp.Access.PRIVATE,
+          DriveApp.Permission.VIEW
+        );
+      } catch (sharingError) {
+        console.log(
+          'Não foi possível reforçar a privacidade do arquivo ' +
+          fileId +
+          ': ' +
+          sharingError.message
+        );
       }
-    });
+
+      const url =
+        token
+          ? gerarUrlArquivo_(token, fileId, id, evento)
+          : '';
+
+
+      result.push({
+
+        id:
+          fileId,
+
+        nome:
+          file.getName(),
+
+        url:
+          url,
+
+        mimeType:
+          file.getMimeType(),
+
+        tamanho:
+          file.getSize()
+      });
+    }
+
 
     return result;
+
+
   } catch (err) {
-    console.log('Erro ao listar arquivos: ' + err.message);
+
+    console.log(
+      'Erro ao listar arquivos: ' +
+      err.message
+    );
+
+
     return [];
   }
 }
@@ -5698,27 +5738,73 @@ function visualizarArquivoDrive_(
      * 3. Localiza a pasta correta.
      */
 
-    const pastas =
-      obterPastasInscricaoLeitura_(
-        inscricaoId,
-        evento || "MTB2026"
+    const root =
+      DriveApp.getFolderById(
+        DRIVE_ROOT_FOLDER_ID
       );
 
+
+    const folderName =
+      'INSCRICAO-' +
+      String(inscricaoId)
+        .padStart(
+          3,
+          '0'
+        );
+
+
+    const folders =
+      root.getFoldersByName(
+        folderName
+      );
+
+
+    if (!folders.hasNext()) {
+
+      return paginaArquivoErro_(
+        'Pasta da inscrição não encontrada.'
+      );
+    }
+
+
+    const folder =
+      folders.next();
+
+
     /*
-     * Procura somente nas pastas do evento. A pasta antiga
-     * é considerada apenas para documentos legados do MTB2026.
+     * 4. Procura o arquivo somente dentro
+     *    da pasta da inscrição.
+     *
+     * Isso evita que alguém use um fileId
+     * de outro arquivo do Drive.
      */
-    let file = null;
-    for (const folder of pastas) {
-      const files = folder.getFiles();
-      while (files.hasNext()) {
-        const candidato = files.next();
-        if (candidato.getId() === String(fileId)) {
-          file = candidato;
-          break;
-        }
+
+    const files =
+      folder.getFiles();
+
+
+    let file =
+      null;
+
+
+    while (
+      files.hasNext()
+    ) {
+
+      const candidato =
+        files.next();
+
+
+      if (
+        candidato.getId() ===
+        String(fileId)
+      ) {
+
+        file =
+          candidato;
+
+        break;
       }
-      if (file) break;
     }
 
 
@@ -7107,7 +7193,7 @@ function obterRotuloDocumentoCategoria_(codigo) {
 }
 
 
-function validarESalvarDocumentosPublicos_(evento, numeroInscricao, atleta, documentosObrigatorios, documentosRecebidos) {
+function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosObrigatorios, documentosRecebidos) {
 
   const obrigatorios = normalizarDocumentosCategoria_(documentosObrigatorios);
 
@@ -7165,7 +7251,10 @@ function validarESalvarDocumentosPublicos_(evento, numeroInscricao, atleta, docu
     };
   });
 
-  const folder = obterPastaInscricaoWorker_(numeroInscricao, true, evento);
+  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
+  const folderName = 'INSCRICAO-' + String(numeroInscricao).padStart(3, '0');
+  const folders = root.getFoldersByName(folderName);
+  const folder = folders.hasNext() ? folders.next() : root.createFolder(folderName);
   const criados = [];
 
   try {
@@ -7565,7 +7654,6 @@ function cadastrarInscricaoPublica_(body) {
 
   const documentosSalvos =
     validarESalvarDocumentosPublicos_(
-      evento,
       numeroInscricao,
       {
         nome: nome,
