@@ -1,5 +1,5 @@
 /**
- * Junta inventários D1 e Drive QA sem acessar serviços externos.
+ * Junta inventários D1 e Google Drive sem acessar serviços externos.
  * Pastas ausentes só equivalem a módulo vazio quando D1 também não possui links.
  * Qualquer outra incompletude interrompe a reconciliação.
  */
