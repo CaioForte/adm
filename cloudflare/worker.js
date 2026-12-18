@@ -4474,9 +4474,6 @@ async function gerenciarPatrocinios(request, env) {
       const data = String(body.dataRecebimento || "").trim();
       const forma = String(body.formaPagamento || "").trim();
       const observacoes = String(body.observacoes || "").trim();
-      const proofFileId = String(body.proofFileId || "").trim();
-      const proofFileName = String(body.proofFileName || "").trim();
-      const proofUrl = String(body.proofUrl || "").trim();
       if (!patrocinador || patrocinador.length > 150) return resposta({sucesso:false,mensagem:"Informe um nome de patrocinador válido."},400);
       if (!Number.isFinite(valor) || valor <= 0 || valor > 999999999) return resposta({sucesso:false,mensagem:"Informe um valor válido."},400);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || Number.isNaN(Date.parse(data + "T00:00:00Z"))) return resposta({sucesso:false,mensagem:"Informe uma data válida."},400);
@@ -4487,14 +4484,14 @@ async function gerenciarPatrocinios(request, env) {
         const contador = await env.DB.prepare(`INSERT INTO sponsorship_receipt_counters (event_id,last_number) VALUES (?,1) ON CONFLICT(event_id) DO UPDATE SET last_number=last_number+1 RETURNING last_number`).bind(evento).first();
         const receiptNumber = Number(contador?.last_number || 0);
         if (!receiptNumber) throw new Error("Não foi possível gerar a numeração do recebimento.");
-        await env.DB.prepare(`INSERT INTO sponsorship_receipts (id,event_id,receipt_number,sponsor_name,amount_cents,received_date,payment_method,notes,created_by,proof_file_id,proof_file_name,proof_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,evento,receiptNumber,patrocinador,cents,data,forma,observacoes,admin.id||null,proofFileId||null,proofFileName||null,proofUrl||null).run();
+        await env.DB.prepare(`INSERT INTO sponsorship_receipts (id,event_id,receipt_number,sponsor_name,amount_cents,received_date,payment_method,notes,created_by) VALUES (?,?,?,?,?,?,?,?,?)`).bind(id,evento,receiptNumber,patrocinador,cents,data,forma,observacoes,admin.id||null).run();
         return resposta({sucesso:true,mensagem:"Recebimento de patrocínio registrado.",dados:{id}});
       }
       const id = String(body.id || "");
       if (!id) return resposta({sucesso:false,mensagem:"Identificador do recebimento inválido."},400);
       const atual = await env.DB.prepare("SELECT id,proof_file_id,proof_file_name,proof_url FROM sponsorship_receipts WHERE id=? AND event_id=?").bind(id,evento).first();
       if (!atual) return resposta({sucesso:false,mensagem:"Recebimento não encontrado."},404);
-      await env.DB.prepare(`UPDATE sponsorship_receipts SET sponsor_name=?,amount_cents=?,received_date=?,payment_method=?,notes=?,proof_file_id=?,proof_file_name=?,proof_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?`).bind(patrocinador,cents,data,forma,observacoes,proofFileId||atual.proof_file_id,proofFileName||atual.proof_file_name,proofUrl||atual.proof_url,id,evento).run();
+      await env.DB.prepare(`UPDATE sponsorship_receipts SET sponsor_name=?,amount_cents=?,received_date=?,payment_method=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?`).bind(patrocinador,cents,data,forma,observacoes,id,evento).run();
       return resposta({sucesso:true,mensagem:"Recebimento atualizado.",dados:{id}});
     }
     if (body.action === "excluirPatrocinio") {
