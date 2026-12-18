@@ -305,3 +305,12 @@ test("Apps Script rejeita extensão incompatível com o MIME validado", () => {
     assert.match(functionSource(despesas,name),/validarExtensaoMimeArquivo_\(nomeOriginal,mimeType\)/);
   }
 });
+
+
+test("documentos enviados na inscrição pública são validados novamente no Apps Script", () => {
+  const handler = functionSource(codigo, "validarESalvarDocumentosPublicos_");
+  assert.match(handler, /mimePermitidos/);
+  assert.match(handler, /validarAssinaturaArquivo_\(bytes,doc\.mimeType\)/);
+  assert.match(handler, /validarExtensaoMimeArquivo_\(doc\.nomeOriginal,doc\.mimeType\)/);
+  assert.match(handler, /folder\.createFile\(blob\)/);
+});
