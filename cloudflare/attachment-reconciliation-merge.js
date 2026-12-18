@@ -33,6 +33,9 @@ export function mergeAttachmentInventories(d1Inventory, driveInventory, eventId)
     linksByModule.set(module, linksByModule.get(module) + 1);
   }
 
+  if (typeof driveInventory.complete !== "boolean") {
+    throw new Error("Inventário Drive sem indicador de completude.");
+  }
   const missingModules = [];
   for (const module of MODULES) {
     const status = driveInventory.modules[module];
@@ -45,6 +48,10 @@ export function mergeAttachmentInventories(d1Inventory, driveInventory, eventId)
       }
       missingModules.push(module);
     }
+  }
+
+  if ((driveInventory.complete === true) !== (missingModules.length === 0)) {
+    throw new Error("Indicador geral de completude do Drive não corresponde aos módulos.");
   }
 
   const result = reconcileAttachmentInventory({
