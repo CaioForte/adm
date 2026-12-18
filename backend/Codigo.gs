@@ -2632,17 +2632,12 @@ function doGet(e) {
      * Visualização privada do arquivo.
      */
 
-    if (
-      action === 'arquivo'
-    ) {
-
-      return visualizarArquivoDrive_(
-        params.token,
-        params.fileId,
-        params.inscricaoId,
-        params.modo,
-        params.callback,
-        params.evento
+    if (action === 'arquivo') {
+      // Downloads de anexos devem passar pelo Worker, que valida a sessão
+      // e o acesso do administrador ao evento. O endpoint legado aceitava
+      // token na URL e não aplicava a autorização por evento do D1.
+      return paginaArquivoErro_(
+        'A visualização direta foi desativada. Acesse o anexo pelo painel administrativo.'
       );
     }
 
@@ -5598,10 +5593,9 @@ function listarArquivosDrive_(
       // Listagem não altera permissões de arquivos existentes. A privacidade
       // de anexos legados depende da revisão manual da raiz e das pastas herdadas.
 
-      const url =
-        token
-          ? gerarUrlArquivo_(token, fileId, id, evento)
-          : '';
+      // Não gerar URLs do Web App com token de sessão na query string.
+      // O painel atual lista e entrega esses arquivos pelo proxy autenticado do Worker.
+      const url = '';
 
 
       result.push({
