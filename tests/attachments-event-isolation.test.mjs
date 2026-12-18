@@ -439,3 +439,13 @@ test("listagem de anexos legados não altera permissões no Google Drive", () =>
   assert.doesNotMatch(listar, /setSharing\(/);
   assert.match(listar, /Listagem não altera permissões/);
 });
+
+test("Apps Script: visualização legada não aceita mais token na URL fora do Worker", () => {
+  const handler = functionSource(codigo, "doGet");
+  assert.match(handler, /action === 'arquivo'/);
+  assert.match(handler, /visualização direta foi desativada/i);
+  assert.doesNotMatch(handler, /visualizarArquivoDrive_\(/);
+  const listar = functionSource(codigo, "listarArquivosDrive_");
+  assert.doesNotMatch(listar, /gerarUrlArquivo_\(/);
+  assert.match(listar, /const url = ''/);
+});
