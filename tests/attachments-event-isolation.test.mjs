@@ -484,3 +484,39 @@ test("rotas de anexos não removem fisicamente arquivos do Google Drive", () => 
     assert.doesNotMatch(source, /DriveApp\.getFileById\s*\([^)]*\)\.setTrashed/);
   }
 });
+
+
+test("uploads no Drive: timeout ou resposta inválida são tratados como resultado indeterminado, sem retry automático", () => {
+  const expense = asyncFunctionSource(worker, "uploadAnexoDespesaViaDrive");
+  assert.match(expense, /uploadDriveIndeterminado:true/);
+  assert.match(expense, /conferirPastaAntesDeReenviar:true/);
+  assert.match(expense, /Confira a pasta desta despesa antes de tentar novamente/);
+
+  const sponsorship = asyncFunctionSource(worker, "uploadAnexoPatrocinioViaDrive");
+  assert.match(sponsorship, /resultado do upload é indeterminado/);
+  assert.match(sponsorship, /uploadDriveIndeterminado:true/);
+  assert.match(sponsorship, /conferirPastaAntesDeReenviar:true/);
+
+  const checklist = asyncFunctionSource(worker, "gerenciarExecucaoChecklist");
+  assert.match(checklist, /resultado do upload é indeterminado/);
+  assert.match(checklist, /uploadDriveIndeterminado:true/);
+  assert.match(checklist, /conferirPastaAntesDeReenviar:true/);
+
+  const gpx = asyncFunctionSource(worker, "gerenciarArquivoGpxPercurso");
+  assert.match(gpx, /tentativaUploadGpx = true/);
+  assert.match(gpx, /uploadDriveIndeterminado/);
+  assert.match(gpx, /conferirPastaAntesDeReenviar:true/);
+});
+
+test("inscrições: falha de comunicação durante upload é diferenciada de falha de vínculo com fileId conhecido", () => {
+  const publicRegistration = asyncFunctionSource(worker, "cadastrarInscricaoD1");
+  assert.match(publicRegistration, /uploadDriveEmAndamento/);
+  assert.match(publicRegistration, /uploadDriveIndeterminado/);
+  assert.match(publicRegistration, /arquivosDrivePreservados/);
+  assert.match(publicRegistration, /conferirPastaAntesDeReenviar:true/);
+
+  const adminRegistration = asyncFunctionSource(worker, "gerenciarDocumentoInscricao");
+  assert.match(adminRegistration, /uploadDriveIniciado/);
+  assert.match(adminRegistration, /arquivoDrivePreservado/);
+  assert.match(adminRegistration, /conferirPastaAntesDeReenviar:true/);
+});
