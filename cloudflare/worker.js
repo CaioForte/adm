@@ -3847,14 +3847,14 @@ async function gerenciarArquivoGpxPercurso(request, env) {
   }catch(error){
     console.error("ERRO AO GERENCIAR GPX DO PERCURSO:",{
       erro:error?.message||String(error),
-      arquivoDrivePreservado:arquivoGpxEnviado ? {evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||fileName} : null
+      arquivoDrivePreservado:arquivoGpxEnviado ? {evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||"percurso.gpx"} : null
     });
     return resposta({
       sucesso:false,
       mensagem:arquivoGpxEnviado
         ? "O GPX foi enviado ao Google Drive, mas não foi possível atualizar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
         : (error?.message||"Não foi possível salvar o arquivo GPX."),
-      dados:arquivoGpxEnviado ? {arquivoPreservado:true,evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||fileName} : undefined
+      dados:arquivoGpxEnviado ? {arquivoPreservado:true,evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||"percurso.gpx"} : undefined
     },502);
   }
 }
