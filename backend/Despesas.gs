@@ -1961,6 +1961,47 @@ function uploadAnexoPatrocinio_(body) {
   const file = pasta.createFile(blob);
   return { fileId:file.getId(), nome:file.getName(), mimeType:file.getMimeType(), tamanho:file.getSize() };
 }
+/**
+ * Recupera comprovantes antigos somente dentro da pasta raiz do evento.
+ * Não usa DriveApp.getFileById(fileId) isoladamente: o vínculo no D1
+ * não basta para impedir que um fileId de outro evento seja associado por engano.
+ * A busca recursiva mantém compatibilidade com subpastas legadas do próprio evento.
+ */
+function obterAnexoPatrocinioLegadoWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const fileId = String(body.fileId || "").trim();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !fileId) throw new Error("Evento ou arquivo legado inválido.");
+  const raiz = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
+  const pastasEvento = raiz.getFoldersByName(evento);
+  if (!pastasEvento.hasNext()) throw new Error("Pasta do evento não encontrada; o comprovante legado não foi disponibilizado.");
+  const pastaEvento = pastasEvento.next();
+  if (pastasEvento.hasNext()) throw new Error("Há pastas duplicadas para este evento. Corrija a duplicidade antes de consultar anexos.");
+  function localizar(pasta, profundidade) {
+    if (profundidade > 8) throw new Error("A estrutura legada do evento excede a profundidade permitida.");
+    const arquivos = pasta.getFiles();
+    while (arquivos.hasNext()) {
+      const arquivo = arquivos.next();
+      if (arquivo.getId() === fileId && !arquivo.isTrashed()) return arquivo;
+    }
+    const subpastas = pasta.getFolders();
+    while (subpastas.hasNext()) {
+      const encontrado = localizar(subpastas.next(), profundidade + 1);
+      if (encontrado) return encontrado;
+    }
+    return null;
+  }
+  const arquivo = localizar(pastaEvento, 0);
+  if (!arquivo) throw new Error("O comprovante legado não está dentro da pasta deste evento.");
+  const blob = arquivo.getBlob();
+  const bytes = blob.getBytes();
+  return {
+    nome: arquivo.getName(),
+    mimeType: blob.getContentType() || arquivo.getMimeType() || "application/octet-stream",
+    tamanho: bytes.length,
+    base64: Utilities.base64Encode(bytes)
+  };
+}
+
 function obterAnexoPatrocinioWorker_(body) {
   const evento = String(body.evento || "").trim().toUpperCase();
   const recebimentoId = String(body.recebimentoId || "").trim();
