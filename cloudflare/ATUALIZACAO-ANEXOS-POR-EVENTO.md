@@ -102,3 +102,4 @@ As respostas administrativas de despesas e patrocínios não expõem mais os cam
 - Os testes automatizados incluem fixtures binárias válidas e inválidas para os validadores, inclusive bytes assinados retornados pelo Apps Script.
 - O endpoint legado `uploadArquivo` do Apps Script também aplica a validação binária de MIME e tamanho, exige evento informado e não usa mais MTB2026 como fallback.
 - Quando o nome enviado contém extensão, o Apps Script também confere se ela é compatível com o MIME e a assinatura binária. Arquivos sem extensão recebem a extensão determinada pelo tipo validado.
+- Documentos obrigatórios enviados no cadastro público também são revalidados no Apps Script antes da criação dos arquivos no Drive, além da validação já feita pelo Worker. Isso cobre os documentos de cada atleta em inscrições individuais e em dupla.
