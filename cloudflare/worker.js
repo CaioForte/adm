@@ -3529,7 +3529,7 @@ async function listarDespesasD1(request, env, body = null) {
       `).bind(item.id).all();
       const pagamentos = await Promise.all((historico.results||[]).map(async pay => {
         const anexos = await env.DB.prepare(`SELECT drive_file_id,file_name,description,drive_url,created_at FROM expense_payment_attachments WHERE payment_id=? ORDER BY created_at`).bind(pay.id).all();
-        return { id:pay.id, valor:Number(pay.amount_cents||0)/100, data:pay.payment_date||"", forma:pay.payment_method||"", observacao:pay.observation||"", anexos:(anexos.results||[]).map(a=>({fileId:a.drive_file_id,nome:a.file_name,descricao:a.description,url:a.drive_url||"",criadoEm:a.created_at||""})) };
+        return { id:pay.id, valor:Number(pay.amount_cents||0)/100, data:pay.payment_date||"", forma:pay.payment_method||"", observacao:pay.observation||"", anexos:(anexos.results||[]).map(a=>({fileId:a.drive_file_id,nome:a.file_name,descricao:a.description,criadoEm:a.created_at||""})) };
       }));
       const pago = Number(item.paid_cents||0) || (String(item.status||"").toUpperCase()==="PAGO" ? Number(item.amount_cents||0) : 0);
       return {
@@ -4486,7 +4486,7 @@ async function gerenciarPatrocinios(request, env) {
       if (!anexosPorRecebimento.has(a.receipt_id)) anexosPorRecebimento.set(a.receipt_id, []);
       anexosPorRecebimento.get(a.receipt_id).push({attachmentId:a.attachment_id,fileId:a.drive_file_id,nome:a.file_name||"Anexo",mimeType:a.mime_type||"application/octet-stream",tamanho:Number(a.file_size||0),criadoEm:a.created_at||""});
     }
-    const patrocinios = (result.results || []).map(x => ({id:x.id,numero:Number(x.receipt_number||0),patrocinador:x.sponsor_name||"",valor:Number(x.amount_cents||0)/100,dataRecebimento:x.received_date||"",formaPagamento:x.payment_method||"",observacoes:x.notes||"",proofFileId:x.proof_file_id||"",proofFileName:x.proof_file_name||"",proofUrl:x.proof_url||"",anexos:anexosPorRecebimento.get(x.id)||[],criadoEm:x.created_at||""}));
+    const patrocinios = (result.results || []).map(x => ({id:x.id,numero:Number(x.receipt_number||0),patrocinador:x.sponsor_name||"",valor:Number(x.amount_cents||0)/100,dataRecebimento:x.received_date||"",formaPagamento:x.payment_method||"",observacoes:x.notes||"",proofFileId:x.proof_file_id||"",proofFileName:x.proof_file_name||"",anexos:anexosPorRecebimento.get(x.id)||[],criadoEm:x.created_at||""}));
     return resposta({sucesso:true,dados:{evento,patrocinios,totalRecebido:patrocinios.reduce((s,x)=>s+Math.round(x.valor*100),0)/100}});
   } catch (erro) {
     console.error("ERRO AO GERENCIAR PATROCÍNIOS:",erro?.message||String(erro));
