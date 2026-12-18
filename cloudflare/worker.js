@@ -4118,8 +4118,18 @@ async function gerenciarCatalogo(request, env) {
 async function uploadAnexoDespesaViaDrive(env, body) {
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({ sucesso:false, mensagem:"Sessão inválida ou expirada." },401);
-  if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) return resposta({ sucesso:false, mensagem:"Integração segura com Google Drive não configurada no Worker." },500);
-  const payload = { action:"uploadAnexoDespesaWorker", internalSecret:env.GAS_UPLOAD_SECRET, evento:body.evento, numero:body.numero, nome:body.nome, mimeType:body.mimeType, arquivoBase64:body.arquivoBase64 };
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const numero = Number(body.numero);
+  if (!evento || evento.length > 100 || !Number.isSafeInteger(numero) || numero < 1) {
+    return resposta({sucesso:false,mensagem:"Evento ou número da despesa inválido."},400);
+  }
+  if (!(await acessoEventoPermitido(admin, evento, env))) {
+    return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento ou ele está inativo."},403);
+  }
+  const despesa = await env.DB.prepare("SELECT id FROM expenses WHERE event_id=? AND expense_number=? LIMIT 1").bind(evento,numero).first();
+  if (!despesa) return resposta({sucesso:false,mensagem:"Despesa não encontrada para este evento."},404);
+  if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) return resposta({sucesso:false, mensagem:"Integração segura com Google Drive não configurada no Worker."},500);
+  const payload = { action:"uploadAnexoDespesaWorker", internalSecret:env.GAS_UPLOAD_SECRET, evento, numero, nome:body.nome, mimeType:body.mimeType, arquivoBase64:body.arquivoBase64 };
   try {
     const upstream = await fetch(env.GAS_WEBAPP_URL, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(payload), redirect:"follow" });
     const raw = await upstream.text();
@@ -4234,6 +4244,9 @@ async function registrarPagamentoDespesa(env, body) {
 async function vincularAnexoPagamento(env, body) {
   const admin=await validarSessao(body.token,env);
   if(!admin) return resposta({sucesso:false,mensagem:"Sessão inválida ou expirada."},401);
+  const evento=String(body.evento||"").trim().toUpperCase();
+  if(!evento || evento.length>100) return resposta({sucesso:false,mensagem:"Evento inválido."},400);
+  if(!(await acessoEventoPermitido(admin,evento,env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento ou ele está inativo."},403);
   const paymentId=String(body.paymentId||"").trim();
   const fileId=String(body.fileId||"").trim();
   const fileName=String(body.nome||"").trim();
@@ -4241,7 +4254,7 @@ async function vincularAnexoPagamento(env, body) {
   const url=String(body.url||"").trim();
   if(!paymentId||!fileId||!fileName||!description) return resposta({sucesso:false,mensagem:"Informe o arquivo e sua descrição."},400);
   try {
-    const pagamento=await env.DB.prepare(`SELECT p.id FROM expense_payments p JOIN expenses e ON e.id=p.expense_id WHERE p.id=? AND e.event_id=?`).bind(paymentId,String(body.evento||"").toUpperCase()).first();
+    const pagamento=await env.DB.prepare(`SELECT p.id FROM expense_payments p JOIN expenses e ON e.id=p.expense_id WHERE p.id=? AND e.event_id=?`).bind(paymentId,evento).first();
     if(!pagamento) return resposta({sucesso:false,mensagem:"Parcela não encontrada."},404);
     const id=crypto.randomUUID();
     await env.DB.prepare(`INSERT INTO expense_payment_attachments (id,payment_id,drive_file_id,file_name,description,drive_url) VALUES (?,?,?,?,?,?)`).bind(id,paymentId,fileId,fileName,description,url||null).run();
@@ -4251,7 +4264,6 @@ async function vincularAnexoPagamento(env, body) {
     return resposta({sucesso:false,mensagem:"Arquivo foi enviado ao Drive, mas não foi possível registrar sua descrição no banco."},500);
   }
 }
-
 
 async function uploadAnexoPatrocinioViaDrive(env, body) {
   const admin = await validarSessao(body.token, env);
@@ -4348,6 +4360,9 @@ async function gerenciarPatrocinios(request, env) {
   if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
   const existe = await env.DB.prepare("SELECT id FROM events WHERE id=? LIMIT 1").bind(evento).first();
   if (!existe) return resposta({ sucesso: false, mensagem: "Evento não encontrado." }, 404);
+  if (!(await acessoEventoPermitido(admin, evento, env))) {
+    return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento ou ele está inativo."},403);
+  }
   try {
     if (body.action === "uploadAnexoPatrocinio") return await uploadAnexoPatrocinioViaDrive(env, body);
     if (body.action === "criarPatrocinio" || body.action === "editarPatrocinio") {
