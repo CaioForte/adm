@@ -7014,7 +7014,16 @@ async function visualizarComprovanteDespesa_(botao) {
   }
   const fileId = String(botao.dataset.expenseFile || "").trim();
   const evento = String(botao.dataset.expenseEvent || EVENTO_ATUAL || "").trim();
+  // Fallback: alguns botões antigos/gerados antes da atualização podem não
+  // carregar data-expense-number. O número exibido no cabeçalho dos detalhes
+  // identifica a despesa que está aberta no modal.
+  const numeroDoModal = String(document.getElementById("detailExpenseNumber")?.textContent || "").replace(/\\D/g, "");
+  const numero = Number(botao.dataset.expenseNumber || numeroDoModal || 0);
   if (!fileId) return;
+  if (!Number.isSafeInteger(numero) || numero < 1) {
+    notificar("warning", "DESPESA INVÁLIDA", "Não foi possível identificar o número da despesa aberta.");
+    return;
+  }
 
   fecharModalComprovanteDespesa_();
   const modal = document.createElement("div");
@@ -7040,7 +7049,7 @@ async function visualizarComprovanteDespesa_(botao) {
     const response = await fetch(`${WORKER_API_URL}/admin/expense-file`, {
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({token:session.token, fileId, evento, numero:botao.dataset.expenseNumber})
+      body:JSON.stringify({token:session.token, fileId, evento, numero})
     });
     if (!response.ok) {
       let mensagem = "Não foi possível carregar o comprovante.";
