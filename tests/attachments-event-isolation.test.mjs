@@ -208,3 +208,37 @@ test("política de preservação: nenhum fluxo revisado envia arquivos à lixeir
     assert.doesNotMatch(source, /Drive\.Files\.remove/);
   }
 });
+
+
+test("Worker valida tamanho, MIME, Base64 e assinatura real nos uploads administrativos", () => {
+  const helper = functionSource(worker, "validarArquivoUploadBase64");
+  assert.match(helper, /5 \* 1024 \* 1024/);
+  assert.match(helper, /atob\(conteudo\)/);
+  assert.match(helper, /application\/pdf/);
+  assert.match(helper, /image\/jpeg/);
+  assert.match(helper, /image\/png/);
+  assert.match(helper, /image\/webp/);
+  assert.match(asyncFunctionSource(worker, "gerenciarDocumentoInscricao"), /validarArquivoUploadBase64\(base64,mimeType/);
+  assert.match(asyncFunctionSource(worker, "uploadAnexoDespesaViaDrive"), /validarArquivoUploadBase64\(body\.arquivoBase64,body\.mimeType/);
+  assert.match(asyncFunctionSource(worker, "uploadAnexoPatrocinioViaDrive"), /validarArquivoUploadBase64\(arquivoBase64,mimeType/);
+});
+
+test("Apps Script repete validação de assinatura com bytes normalizados", () => {
+  const helper = functionSource(codigo, "validarAssinaturaArquivo_");
+  assert.match(helper, /byteUnsigned/);
+  assert.match(helper, /5 \* 1024 \* 1024/);
+  assert.match(helper, /application\/pdf/);
+  assert.match(helper, /image\/jpeg/);
+  assert.match(helper, /image\/png/);
+  assert.match(helper, /image\/webp/);
+  assert.match(functionSource(codigo, "uploadAnexoInscricaoViaWorker_"), /validarAssinaturaArquivo_\(bytes,mimeType\)/);
+  assert.match(functionSource(despesas, "uploadAnexoDespesa_"), /validarAssinaturaArquivo_\(bytes,mimeType\)/);
+  assert.match(functionSource(despesas, "uploadAnexoPatrocinio_"), /validarAssinaturaArquivo_\(bytes,mimeType\)/);
+  assert.match(functionSource(despesas, "uploadAnexoChecklist_"), /validarAssinaturaArquivo_\(bytes,mimeType\)/);
+});
+
+test("checklist mantém a validação de assinatura antes de chamar o Apps Script", () => {
+  const handler = asyncFunctionSource(worker, "gerenciarExecucaoChecklist");
+  assert.match(handler, /validSignature/);
+  assert.match(handler, /O conteúdo do arquivo não corresponde ao formato informado/);
+});
