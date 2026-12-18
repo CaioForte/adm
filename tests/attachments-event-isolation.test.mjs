@@ -323,3 +323,16 @@ test("GPX é revalidado no Apps Script e rejeita declarações de entidade XML",
   assert.match(upload, /gpx\\b/i);
   assert.match(upload, /pasta\.createFile\(blob\)/);
 });
+
+
+test("Apps Script: raiz do Drive é obrigatória por ambiente e QA só aceita a pasta isolada", () => {
+  const resolver = functionSource(codigo, "obterRaizDriveConfigurada_");
+  assert.match(resolver, /getProperty\("APP_ENV"\)/);
+  assert.match(resolver, /getProperty\("DRIVE_ROOT_FOLDER_ID"\)/);
+  assert.match(resolver, /ambiente !== "PRODUCAO" && ambiente !== "QA"/);
+  assert.match(resolver, /raiz\.getName\(\) !== "ITMR-QA-ANEXOS"/);
+  assert.doesNotMatch(codigo, /const DRIVE_ROOT_FOLDER_ID\s*=/);
+  assert.doesNotMatch(codigo, /DriveApp\.getFolderById\(DRIVE_ROOT_FOLDER_ID\)/);
+  assert.match(codigo, /obterRaizDriveConfigurada_\(\)/);
+  assert.match(despesas, /obterRaizDriveConfigurada_\(\)/);
+});
