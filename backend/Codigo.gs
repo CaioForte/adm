@@ -5118,7 +5118,13 @@ function obterPastaEventoModuloRegistro_(evento, modulo, registro, criar) {
   const raiz = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
   function pasta(parent, nome, criarPasta) {
     const existentes = parent.getFoldersByName(nome);
-    if (existentes.hasNext()) return existentes.next();
+    if (existentes.hasNext()) {
+      const encontrada = existentes.next();
+      if (existentes.hasNext()) {
+        throw new Error("Há pastas duplicadas com o nome \"" + nome + "\" neste nível do Google Drive. Corrija a duplicidade antes de continuar.");
+      }
+      return encontrada;
+    }
     return criarPasta ? parent.createFolder(nome) : null;
   }
   const pastaEvento = pasta(raiz, eventoSeguro, criar);
