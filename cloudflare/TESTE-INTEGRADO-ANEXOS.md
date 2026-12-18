@@ -148,7 +148,7 @@ Comportamento esperado:
 - Não implementar retry automático, exclusão compensatória ou movimentação de arquivos. A recuperação é manual até existir um mecanismo idempotente com identificador de requisição persistido nos dois lados.
 
 Matriz adicional:
-- [ ] Simular timeout do Worker depois de o Apps Script criar o arquivo, mas antes de entregar a resposta.
+- [ ] Simular timeout do Worker depois de o Apps Script criar o arquivo, mas antes de entregar a resposta, inclusive na conclusão de cadastro do Atleta 2.
 - [ ] Confirmar que a resposta indica resultado indeterminado e informa evento/módulo/registro.
 - [ ] Conferir a pasta correta no Drive QA e localizar o arquivo sem depender de um `fileId` que não chegou ao Worker.
 - [ ] Confirmar que o operador não reenvia automaticamente o mesmo arquivo.
