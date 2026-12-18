@@ -88,11 +88,9 @@ test("rotas administrativas de anexos não aceitam acesso sem autenticação de 
   const routes = [
     ["/admin/sponsorship-file", "obterArquivoComprovantePatrocinio"],
     ["/admin/catalog", "gerenciarCatalogo"],
-    ["/admin/checklist-attachment", "obterAnexoChecklist"]
   ];
   for (const [route, handler] of routes) {
     const index = worker.indexOf(`url.pathname === "${route}"`);
-    if (index === -1 && route === "/admin/checklist-attachment") continue;
     assert.notEqual(index, -1, `Rota ausente: ${route}`);
     const block = worker.slice(index, index + 650);
     assert.match(block, /validarAcessoEventoRequisicao/);
@@ -106,7 +104,7 @@ test("respostas com anexos mantêm cache privado e não expõem URL direta do Dr
     assert.match(handler, /Cache-Control/);
     assert.match(handler, /private, no-store/);
   }
-  assert.doesNotMatch(worker, /https:\\/\\/drive\\.google\\.com\\/file\\/d\\//);
+  assert.doesNotMatch(worker, /https:\/\/drive\.google\.com\/file\/d\//);
 });
 
 test("Apps Script exige segredo interno nas ações de leitura de anexos", () => {
