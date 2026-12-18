@@ -2033,6 +2033,25 @@ function obterAnexoChecklistWorker_(body) {
   return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
 }
 
+function verificarAnexoDespesaWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const numero = Number(body.numero || 0);
+  const fileId = String(body.fileId || "").trim();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !Number.isSafeInteger(numero) || numero < 1 || !fileId) {
+    throw new Error("Vínculo do anexo da despesa inválido.");
+  }
+  const pasta = obterPastaEventoModuloRegistro_(evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false);
+  if (!pasta) return { valid: false };
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo || arquivo.isTrashed()) return { valid: false };
+  return {
+    valid: true,
+    nome: arquivo.getName(),
+    mimeType: arquivo.getMimeType() || "application/octet-stream",
+    tamanho: arquivo.getSize()
+  };
+}
+
 function obterAnexoDespesaWorker_(body) {
   const evento = String(body.evento || "").trim().toUpperCase();
   const numero = Number(body.numero || 0);
