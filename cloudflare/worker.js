@@ -3415,6 +3415,7 @@ async function excluirDespesaD1(env, body) {
   const numero = Number(body.numero);
   if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
   if (!Number.isInteger(numero) || numero <= 0) return resposta({ sucesso: false, mensagem: "Número da despesa inválido." }, 400);
+  if (!(await acessoEventoPermitido(admin, evento, env))) return resposta({ sucesso: false, mensagem: "Você não possui acesso a este evento ou ele está inativo." }, 403);
 
   try {
     const atual = await env.DB.prepare("SELECT id FROM expenses WHERE event_id = ? AND expense_number = ? LIMIT 1").bind(evento, numero).first();
