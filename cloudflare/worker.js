@@ -3501,7 +3501,7 @@ async function chamarGasArquivoInscricao(env, payload) {
 }
 
 async function sincronizarDocumentosInscricaoDrive(env, inscricao) {
-  const dados = await chamarGasArquivoInscricao(env, { action:"listRegistrationFilesWorker", numero:inscricao.registration_number, cpf:inscricao.cpf || "" });
+  const dados = await chamarGasArquivoInscricao(env, { action:"listRegistrationFilesWorker", evento:inscricao.event_id, numero:inscricao.registration_number, cpf:inscricao.cpf || "" });
   const arquivos = Array.isArray(dados.arquivos) ? dados.arquivos : [];
   for (const arquivo of arquivos) {
     const fileId = String(arquivo.fileId || "").trim();
@@ -3714,7 +3714,7 @@ async function obterArquivoDocumentoInscricao(request, env) {
   `).bind("drive:"+fileId,evento).first();
   if(!vinculo) return resposta({sucesso:false,mensagem:"Documento não encontrado ou sem permissão."},404);
   try {
-    const dados=await chamarGasArquivoInscricao(env,{action:"getRegistrationFileWorker",numero:vinculo.registration_number,cpf:vinculo.cpf||"",fileId});
+    const dados=await chamarGasArquivoInscricao(env,{action:"getRegistrationFileWorker",evento,numero:vinculo.registration_number,cpf:vinculo.cpf||"",fileId});
     if(!dados.base64) return resposta({sucesso:false,mensagem:"O arquivo não foi localizado na pasta desta inscrição."},404);
     const binary=atob(dados.base64),bytes=new Uint8Array(binary.length);
     for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
