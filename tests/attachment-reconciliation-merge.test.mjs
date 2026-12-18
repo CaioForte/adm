@@ -5,7 +5,7 @@ import { mergeAttachmentInventories } from "../cloudflare/attachment-reconciliat
 const modules = ["INSCRICOES","DESPESAS","PATROCINIOS","PERCURSO","CHECKLIST"];
 const d1 = (links=[]) => ({eventId:"MTB2026",source:"D1",readOnly:true,complete:true,links});
 const drive = (overrides={}) => ({
-  eventId:"MTB2026",source:"DRIVE_QA",readOnly:true,complete:true,
+  eventId:"MTB2026",source:"DRIVE_PRODUCAO",readOnly:true,complete:true,
   modules:Object.fromEntries(modules.map(m=>[m,{complete:true}])),
   driveFiles:[],anomalies:[],...overrides
 });
