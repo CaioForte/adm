@@ -1,3 +1,6 @@
+import { collectD1AttachmentInventory } from "./attachment-reconciliation-d1.js";
+import { mergeAttachmentInventories } from "./attachment-reconciliation-merge.js";
+import { reconcileAttachmentsForQA } from "./attachment-reconciliation-qa.js";
 
 
 const ALLOWED_ORIGINS = new Set([
@@ -5360,9 +5363,11 @@ export default {
 
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
+    const configuredOrigins = String(env.CORS_ALLOWED_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean);
+    const allowedOrigins = configuredOrigins.length ? new Set(configuredOrigins) : ALLOWED_ORIGINS;
     const aplicarCors = (response) => {
       const headers = new Headers(response.headers);
-      if (origin && ALLOWED_ORIGINS.has(origin)) {
+      if (origin && allowedOrigins.has(origin)) {
         headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -5536,6 +5541,24 @@ export default {
 
       if (url.pathname === "/admin/users" && request.method === "POST") {
         return await gerenciarUsuarios(request, env);
+      }
+      if (url.pathname === "/admin/attachments/reconcile" && request.method === "POST") {
+        // A rota inexiste funcionalmente fora de um Worker QA explicitamente habilitado.
+        if (env.APP_ENV !== "QA" || env.QA_ATTACHMENT_RECONCILIATION_ENABLED !== "true") {
+          return resposta({ sucesso:false, mensagem:"Recurso não encontrado." },404);
+        }
+        const body = await request.clone().json().catch(() => ({})) || {};
+        const evento = String(body.evento || "").trim().toUpperCase();
+        if (!evento || !/^[A-Z0-9_-]{1,100}$/.test(evento)) {
+          return resposta({ sucesso:false, mensagem:"Informe um evento QA válido." },400);
+        }
+        const admin = await validarSessao(body.token,env);
+        if (!admin) return resposta({ sucesso:false, mensagem:"Sessão inválida ou expirada." },401);
+        if (!(await acessoEventoPermitido(admin,evento,env))) {
+          return resposta({ sucesso:false, mensagem:"Você não possui acesso a este evento." },403);
+        }
+        const relatorio = await reconcileAttachmentsForQA(env,evento);
+        return resposta({ sucesso:true, dados:relatorio });
       }
       if (url.pathname === "/admin/checklists" && request.method === "POST") {
         const acessoNegado = await validarAcessoEventoRequisicao(request, env);
