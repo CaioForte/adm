@@ -4304,11 +4304,20 @@ async function vincularAnexoPagamento(env, body) {
   const url=String(body.url||"").trim();
   if(!paymentId||!fileId||!fileName||!description) return resposta({sucesso:false,mensagem:"Informe o arquivo e sua descrição."},400);
   try {
-    const pagamento=await env.DB.prepare(`SELECT p.id FROM expense_payments p JOIN expenses e ON e.id=p.expense_id WHERE p.id=? AND e.event_id=?`).bind(paymentId,evento).first();
+    const pagamento=await env.DB.prepare(`SELECT p.id,e.expense_number FROM expense_payments p JOIN expenses e ON e.id=p.expense_id WHERE p.id=? AND e.event_id=?`).bind(paymentId,evento).first();
     if(!pagamento) return resposta({sucesso:false,mensagem:"Parcela não encontrada."},404);
+    if(!env.GAS_WEBAPP_URL||!env.GAS_UPLOAD_SECRET) return resposta({sucesso:false,mensagem:"Integração segura com Google Drive não configurada."},503);
+    const upstream=await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"checkExpenseAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,evento,numero:Number(pagamento.expense_number),fileId}),redirect:"follow"});
+    const raw=await upstream.text();let result;
+    try{result=JSON.parse(raw);}catch(_){return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida ao validar o anexo."},502);}
+    if(!upstream.ok||!result.sucesso||!result.dados?.valid){
+      return resposta({sucesso:false,mensagem:result.mensagem||"O arquivo não pertence à pasta desta despesa."},404);
+    }
+    const existente=await env.DB.prepare("SELECT id FROM expense_payment_attachments WHERE payment_id=? AND drive_file_id=? LIMIT 1").bind(paymentId,fileId).first();
+    if(existente) return resposta({sucesso:false,mensagem:"Este arquivo já está vinculado a esta parcela."},409);
     const id=crypto.randomUUID();
-    await env.DB.prepare(`INSERT INTO expense_payment_attachments (id,payment_id,drive_file_id,file_name,description,drive_url) VALUES (?,?,?,?,?,?)`).bind(id,paymentId,fileId,fileName,description,url||null).run();
-    return resposta({sucesso:true,dados:{id,paymentId,fileId,nome:fileName,descricao:description,url}});
+    await env.DB.prepare(`INSERT INTO expense_payment_attachments (id,payment_id,drive_file_id,file_name,description,drive_url) VALUES (?,?,?,?,?,NULL)`).bind(id,paymentId,fileId,fileName,description).run();
+    return resposta({sucesso:true,dados:{id,paymentId,fileId,nome:fileName,descricao:description}});
   } catch(e) {
     console.error("ERRO AO VINCULAR ANEXO. ARQUIVO PRESERVADO NO DRIVE:",{
       erro:e?.message||String(e),evento,paymentId,fileId,fileName
