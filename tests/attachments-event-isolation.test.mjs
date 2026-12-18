@@ -370,3 +370,11 @@ test("Apps Script: resolvedor da raiz bloqueia ambiente inválido, raiz ausente 
   assert.equal(production.requestedId, "prod-id");
   assert.equal(production.value.getName(), "RAIZ-PRODUCAO");
 });
+
+
+test("Apps Script: falha ao listar anexos de inscrição é propagada, não convertida em lista vazia", () => {
+  const listar = functionSource(codigo, "listarArquivosDrive_");
+  assert.match(listar, /Não foi possível listar os anexos da inscrição/);
+  assert.match(listar, /throw new Error\(/);
+  assert.doesNotMatch(listar, /return \[\]\s*;\s*\}\s*\}$/);
+});
