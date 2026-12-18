@@ -3240,6 +3240,12 @@ case "uploadRouteGpxWorker": {
   return resposta_(true, uploadRouteGpxWorker_(body));
 }
 
+case "reconcileAttachmentInventoryQAWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, reconciliarInventarioAnexosQAWorker_(body));
+}
+
 case "getRouteGpxWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
@@ -8901,3 +8907,117 @@ function salvarConfiguracaoSiteArquivo_(token, dados) {
     repositorio: repo
   };
 }
+
+
+/**
+ * Inventário QA do Drive para reconciliação de anexos.
+ * Somente leitura. Rejeita PRODUCAO antes de obter qualquer pasta.
+ * Pastas ausentes são marcadas como incompletas; duplicatas/limites geram erro.
+ */
+function reconciliarInventarioAnexosQAWorker_(body) {
+  const props = PropertiesService.getScriptProperties();
+  const ambiente = String(props.getProperty("APP_ENV") || "").trim().toUpperCase();
+  if (ambiente !== "QA") throw new Error("A reconciliação de anexos só pode ser executada no Apps Script QA.");
+  const evento = String(body.evento || "").trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido para inventário.");
+  const raiz = obterRaizDriveConfigurada_();
+  const modulos = {
+    INSCRICOES: "Inscrições",
+    DESPESAS: "Despesas",
+    PATROCINIOS: "Patrocínio",
+    PERCURSO: "Percurso",
+    CHECKLIST: "Checklist"
+  };
+  const MAX_FOLDERS = 3000;
+  const MAX_FILES = 5000;
+  let foldersVisited = 0;
+  let filesVisited = 0;
+  const driveFiles = [];
+  const anomalies = [];
+  const moduleStatus = {};
+
+  function children(parent, name) {
+    const iterator = parent.getFoldersByName(name);
+    if (!iterator.hasNext()) return null;
+    const folder = iterator.next();
+    if (iterator.hasNext()) throw new Error("Pastas duplicadas: " + name + ". Inventário interrompido.");
+    foldersVisited++;
+    if (foldersVisited > MAX_FOLDERS) throw new Error("Limite de pastas excedido; inventário incompleto.");
+    return folder;
+  }
+  function allFolders(parent) {
+    const iterator = parent.getFolders();
+    const result = [];
+    const names = Object.create(null);
+    while (iterator.hasNext()) {
+      const folder = iterator.next();
+      foldersVisited++;
+      if (foldersVisited > MAX_FOLDERS) throw new Error("Limite de pastas excedido; inventário incompleto.");
+      const name = String(folder.getName() || "");
+      if (names[name]) throw new Error("Pastas duplicadas no mesmo nível: " + name + ". Inventário interrompido.");
+      names[name] = true;
+      result.push(folder);
+    }
+    return result;
+  }
+  function appendFiles(folder, moduleName, recordId) {
+    const iterator = folder.getFiles();
+    while (iterator.hasNext()) {
+      const file = iterator.next();
+      if (!file || file.isTrashed()) continue;
+      filesVisited++;
+      if (filesVisited > MAX_FILES) throw new Error("Limite de arquivos excedido; inventário incompleto.");
+      driveFiles.push({
+        eventId: evento,
+        module: moduleName,
+        recordId: recordId,
+        fileId: file.getId(),
+        fileName: file.getName()
+      });
+    }
+  }
+
+  const eventoFolder = children(raiz, evento);
+  if (!eventoFolder) {
+    Object.keys(modulos).forEach(key => moduleStatus[key] = { complete:false, reason:"Pasta do evento ausente." });
+    return { eventId:evento, source:"DRIVE_QA", readOnly:true, complete:false, modules:moduleStatus, driveFiles:[], anomalies };
+  }
+
+  for (const moduleName of Object.keys(modulos)) {
+    const moduleFolder = children(eventoFolder, modulos[moduleName]);
+    if (!moduleFolder) {
+      moduleStatus[moduleName] = { complete:false, reason:"Pasta do módulo ausente." };
+      continue;
+    }
+    const loose = moduleFolder.getFiles();
+    if (loose.hasNext()) anomalies.push({ module:moduleName, status:"FILES_OUTSIDE_RECORD_FOLDER", details:"Há arquivos diretamente na pasta do módulo." });
+    const records = allFolders(moduleFolder);
+    for (const recordFolder of records) {
+      const recordName = String(recordFolder.getName() || "");
+      if (moduleName !== "CHECKLIST") {
+        appendFiles(recordFolder, moduleName, recordName);
+        continue;
+      }
+      const looseItemFiles = recordFolder.getFiles();
+      if (looseItemFiles.hasNext()) anomalies.push({ module:moduleName, recordId:recordName, status:"FILES_OUTSIDE_ITEM_FOLDER", details:"Há arquivos diretamente na pasta do checklist." });
+      const items = allFolders(recordFolder);
+      for (const itemFolder of items) {
+        appendFiles(itemFolder, moduleName, recordName + "/" + String(itemFolder.getName() || ""));
+      }
+    }
+    moduleStatus[moduleName] = { complete:true, recordsScanned:records.length };
+  }
+
+  const complete = Object.keys(modulos).every(key => moduleStatus[key]?.complete === true);
+  return {
+    eventId:evento,
+    source:"DRIVE_QA",
+    readOnly:true,
+    complete,
+    modules:moduleStatus,
+    driveFiles,
+    anomalies,
+    totals:{ foldersVisited, filesVisited }
+  };
+}
+
