@@ -1,0 +1,37 @@
+name: Attachment isolation checks
+
+on:
+  push:
+    branches:
+      - feature/drive-anexos-por-evento
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "cloudflare/**"
+      - "backend/**"
+      - "js/**"
+      - "tests/**"
+      - "package.json"
+      - ".github/workflows/attachments-audit.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Cloudflare Worker syntax
+        run: node --input-type=module --check < cloudflare/worker.js
+      - name: Check Google Apps Script syntax
+        run: |
+          node --check < backend/Codigo.gs
+          node --check < backend/Despesas.gs
+      - name: Check admin panel syntax
+        run: node --check js/main-v62.js
+      - name: Run complete automated test suite
+        run: npm test

@@ -1,3 +1,6 @@
+import { collectD1AttachmentInventory } from "./attachment-reconciliation-d1.js";
+import { mergeAttachmentInventories } from "./attachment-reconciliation-merge.js";
+import { reconcileAttachmentsForProduction } from "./attachment-reconciliation-production.js";
 
 
 const ALLOWED_ORIGINS = new Set([
@@ -22,6 +25,37 @@ const SESSION_DURATION = 21600;
 const VALOR_INSCRICAO_PADRAO = 80;
 
 
+
+function validarArquivoUploadBase64(base64, mimeType, permitidos) {
+  const mime = String(mimeType || "").trim().toLowerCase();
+  const conteudo = String(base64 || "").trim();
+  if (!Array.isArray(permitidos) || !permitidos.includes(mime)) {
+    return { valido:false, mensagem:"Formato não permitido. Envie um arquivo PDF, JPG, PNG ou WEBP conforme o módulo." };
+  }
+  if (!conteudo || conteudo.length > 7 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(conteudo)) {
+    return { valido:false, mensagem:"Arquivo vazio, inválido ou maior que 5 MB." };
+  }
+  let bytes;
+  try {
+    const binary = atob(conteudo);
+    bytes = new Uint8Array(binary.length);
+    for (let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+  } catch (_) {
+    return { valido:false, mensagem:"O conteúdo do arquivo é inválido." };
+  }
+  if (!bytes.length || bytes.length > 5 * 1024 * 1024) {
+    return { valido:false, mensagem:"O arquivo deve ter no máximo 5 MB." };
+  }
+  const comeca = (assinatura) => assinatura.every((valor,index)=>bytes[index]===valor);
+  const assinaturaValida =
+    mime === "application/pdf" ? comeca([0x25,0x50,0x44,0x46,0x2D]) :
+    mime === "image/jpeg" ? comeca([0xFF,0xD8,0xFF]) :
+    mime === "image/png" ? comeca([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]) :
+    mime === "image/webp" ? comeca([0x52,0x49,0x46,0x46]) && String.fromCharCode(...bytes.slice(8,12)) === "WEBP" :
+    false;
+  if (!assinaturaValida) return { valido:false, mensagem:"O conteúdo do arquivo não corresponde ao formato informado." };
+  return { valido:true, bytes, mimeType:mime, base64:conteudo };
+}
 
 function resposta(dados, status = 200) {
 
@@ -825,18 +859,30 @@ async function gerenciarExecucaoChecklist(request, env) {
     try {
       upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow"});
       raw = await upstream.text();
-      try { result = JSON.parse(raw); } catch (_) { return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida ao enviar o anexo."},502); }
+      try { result = JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida; o resultado do upload é indeterminado."); }
+      if (!upstream.ok || !result.sucesso || !result.dados?.fileId) throw new Error(result.mensagem||"O Google Apps Script não confirmou o envio do anexo; o resultado do upload é indeterminado.");
     } catch(error) {
-      console.error("ERRO NO UPLOAD DO ANEXO DO CHECKLIST:",error?.message||String(error));
-      return resposta({sucesso:false,mensagem:"Falha na comunicação com o Google Drive."},502);
+      console.error("ERRO NO UPLOAD DO ANEXO DO CHECKLIST:",{erro:error?.message||String(error),uploadDriveIndeterminado:{evento:checklist.event_id,checklistId,itemId:item.checklist_item_id,nome:fileName}});
+      return resposta({sucesso:false,mensagem:"Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta deste item antes de tentar novamente para evitar anexos duplicados.",dados:{uploadDriveIndeterminado:true,eventId:checklist.event_id,checklistId,itemId:item.checklist_item_id,nome:fileName,conferirPastaAntesDeReenviar:true}},502);
     }
-    if (!upstream.ok || !result.sucesso || !result.dados?.fileId) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível salvar o anexo no Google Drive."},502);
     const attachmentId = crypto.randomUUID();
     // A coluna r2_key foi mantida para compatibilidade com a migração já aplicada; agora armazena drive:<fileId>.
     const storageRef = `drive:${result.dados.fileId}`;
-    const historyId = await audit(item.checklist_item_id,"attachment_added",`Anexo adicionado: ${fileName}`);
-    await env.DB.prepare(`INSERT INTO checklist_attachments (attachment_id,checklist_id,checklist_item_id,event_id,r2_key,file_name,mime_type,file_size,uploaded_by,uploaded_by_name,history_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`).bind(attachmentId,checklistId,item.checklist_item_id,checklist.event_id,storageRef,fileName,mime,bytes.length,actorId,actorName,historyId).run();
-    return resposta({sucesso:true,mensagem:"Anexo enviado ao Google Drive.",dados:{attachment_id:attachmentId}});
+    try {
+      const historyId = await audit(item.checklist_item_id,"attachment_added",`Anexo adicionado: ${fileName}`);
+      await env.DB.prepare(`INSERT INTO checklist_attachments (attachment_id,checklist_id,checklist_item_id,event_id,r2_key,file_name,mime_type,file_size,uploaded_by,uploaded_by_name,history_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`).bind(attachmentId,checklistId,item.checklist_item_id,checklist.event_id,storageRef,fileName,mime,bytes.length,actorId,actorName,historyId).run();
+      return resposta({sucesso:true,mensagem:"Anexo enviado ao Google Drive.",dados:{attachment_id:attachmentId}});
+    } catch (error) {
+      console.error("ANEXO DE CHECKLIST ENVIADO AO DRIVE, MAS SEM VÍNCULO NO D1:", {
+        evento: checklist.event_id, checklistId, itemId: item.checklist_item_id,
+        fileId: result.dados.fileId, nome: fileName, erro: error?.message || String(error)
+      });
+      return resposta({
+        sucesso:false,
+        mensagem:"O arquivo foi enviado ao Google Drive, mas não foi possível registrar o vínculo no banco. O arquivo foi preservado; encaminhe o ID abaixo para regularização administrativa.",
+        dados:{arquivoPreservado:true,fileId:result.dados.fileId,evento:checklist.event_id,checklistId,itemId:item.checklist_item_id,nome:fileName}
+      },500);
+    }
   }
   return resposta({sucesso:false,mensagem:"Ação de checklist inválida."},400);
 }
@@ -846,7 +892,15 @@ async function obterAnexoChecklist(request, env) {
   const admin = await validarSessao(body.token,env);
   if (!admin) return resposta({sucesso:false,mensagem:"Sessão inválida ou expirada."},401);
   const id = String(body.attachment_id || "");
-  const file = await env.DB.prepare(`SELECT a.*,c.status AS checklist_status FROM checklist_attachments a INNER JOIN checklists c ON c.checklist_id=a.checklist_id WHERE a.attachment_id=? LIMIT 1`).bind(id).first();
+  const file = await env.DB.prepare(`
+    SELECT a.*,c.status AS checklist_status
+    FROM checklist_attachments a
+    INNER JOIN checklists c
+      ON c.checklist_id=a.checklist_id AND c.event_id=a.event_id
+    INNER JOIN checklist_items i
+      ON i.checklist_item_id=a.checklist_item_id AND i.checklist_id=a.checklist_id
+    WHERE a.attachment_id=? LIMIT 1
+  `).bind(id).first();
   if (!file) return resposta({sucesso:false,mensagem:"Anexo não encontrado."},404);
   if (!(await acessoEventoPermitido(admin,file.event_id,env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento."},403);
   const download = body.download === true;
@@ -855,7 +909,7 @@ async function obterAnexoChecklist(request, env) {
     if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) return resposta({sucesso:false,mensagem:"Integração com Google Drive não configurada no Worker."},503);
     const fileId = storageRef.slice(6);
     try {
-      const upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"getChecklistAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId}),redirect:"follow"});
+      const upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"getChecklistAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId,eventId:file.event_id,checklistId:file.checklist_id,itemId:file.checklist_item_id}),redirect:"follow"});
       const raw = await upstream.text(); let result;
       try { result = JSON.parse(raw); } catch (_) { return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida ao consultar o anexo."},502); }
       if (!upstream.ok || !result.sucesso || !result.dados?.base64) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível obter o anexo no Google Drive."},502);
@@ -2028,6 +2082,8 @@ async function cadastrarInscricaoD1(request, env) {
 
   const pairId = categoriaDupla ? body.__pairId : null;
   const idsCriados = [];
+  const arquivosDriveCriados = [];
+  let uploadDriveEmAndamento = null;
 
   try {
     // Reserva uma placa-base para a dupla ou uma placa para o atleta individual.
@@ -2142,6 +2198,12 @@ async function cadastrarInscricaoD1(request, env) {
       }
 
       for (const doc of atleta.documentos) {
+        uploadDriveEmAndamento = {
+          evento,
+          numeroInscricao,
+          tipo: String(doc.tipo || "DOCUMENTO").toUpperCase(),
+          nome: String(doc.nome || "documento")
+        };
         const salvo = await uploadDocumentoInscricaoDrive(
           env,
           {
@@ -2152,6 +2214,15 @@ async function cadastrarInscricaoD1(request, env) {
           },
           numeroInscricao
         );
+        uploadDriveEmAndamento = null;
+        // Registra imediatamente o ID retornado pelo Drive, antes de tentar gravar o vínculo no D1.
+        arquivosDriveCriados.push({
+          fileId: salvo.fileId,
+          evento,
+          numeroInscricao,
+          tipo: String(doc.tipo || "DOCUMENTO").toUpperCase(),
+          nome: salvo.nome || doc.nome || "documento"
+        });
 
         await env.DB.prepare(`
           INSERT INTO registration_documents (
@@ -2275,20 +2346,42 @@ async function cadastrarInscricaoD1(request, env) {
 
     console.error(
       "ERRO AO CADASTRAR INSCRIÇÃO D1:",
-      error?.message || String(error)
+      error?.message || String(error),
+      arquivosDriveCriados.length || uploadDriveEmAndamento
+        ? {
+            arquivosDrivePreservados: arquivosDriveCriados,
+            uploadDriveIndeterminado: uploadDriveEmAndamento
+          }
+        : ""
     );
 
     const mensagemErro = error?.message || String(error);
+    const uploadIndeterminado = Boolean(uploadDriveEmAndamento);
+    const dadosArquivosPreservados = arquivosDriveCriados.length
+      ? { arquivosDrivePreservados: arquivosDriveCriados }
+      : undefined;
     if (/UNIQUE constraint failed:\s*registrations\.event_id\s*,\s*registrations\.cpf_normalized/i.test(mensagemErro)) {
       return resposta({
         sucesso: false,
-        mensagem: "Um dos CPFs informados já possui inscrição neste evento."
+        mensagem: "Um dos CPFs informados já possui inscrição neste evento." +
+          (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive e precisam de conferência administrativa." : "") +
+          (uploadIndeterminado ? " O resultado do último envio ao Google Drive não pôde ser confirmado. Confira a pasta da inscrição antes de tentar novamente." : ""),
+        dados: {
+          ...(dadosArquivosPreservados || {}),
+          ...(uploadIndeterminado ? {uploadDriveIndeterminado: uploadDriveEmAndamento, conferirPastaAntesDeReenviar: true} : {})
+        }
       }, 409);
     }
 
     return resposta({
       sucesso: false,
-      mensagem: mensagemErro || "Não foi possível cadastrar a inscrição."
+      mensagem: (mensagemErro || "Não foi possível cadastrar a inscrição.") +
+        (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive; confira os IDs retornados para regularizar os vínculos." : "") +
+        (uploadIndeterminado ? " O resultado do último envio ao Google Drive não pôde ser confirmado. Confira a pasta da inscrição antes de tentar novamente para evitar duplicidade." : ""),
+      dados: {
+        ...(dadosArquivosPreservados || {}),
+        ...(uploadIndeterminado ? {uploadDriveIndeterminado: uploadDriveEmAndamento, conferirPastaAntesDeReenviar: true} : {})
+      }
     }, 500);
   }
 }
@@ -3415,10 +3508,59 @@ async function excluirDespesaD1(env, body) {
   const numero = Number(body.numero);
   if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
   if (!Number.isInteger(numero) || numero <= 0) return resposta({ sucesso: false, mensagem: "Número da despesa inválido." }, 400);
+  if (!(await acessoEventoPermitido(admin, evento, env))) return resposta({ sucesso: false, mensagem: "Você não possui acesso a este evento ou ele está inativo." }, 403);
 
   try {
     const atual = await env.DB.prepare("SELECT id FROM expenses WHERE event_id = ? AND expense_number = ? LIMIT 1").bind(evento, numero).first();
     if (!atual) return resposta({ sucesso: false, mensagem: "Despesa não encontrada." }, 404);
+
+    // Proteção adicional: não apagar o registro se o D1 ainda mantiver
+    // vínculos de comprovantes, mesmo que a pasta do Drive tenha sido movida.
+    const anexosD1 = await env.DB.prepare(`
+      SELECT COUNT(*) AS total
+      FROM expense_payment_attachments a
+      INNER JOIN expense_payments p ON p.id=a.payment_id
+      WHERE p.expense_id=?
+    `).bind(atual.id).first();
+    const quantidadeAnexosD1 = Number(anexosD1?.total || 0);
+    if (quantidadeAnexosD1 > 0) {
+      return resposta({
+        sucesso:false,
+        mensagem:"Esta despesa possui comprovante(s) vinculado(s) no sistema. Para preservar os documentos, a exclusão foi bloqueada.",
+        dados:{evento,numero,quantidadeAnexos:quantidadeAnexosD1}
+      },409);
+    }
+
+    // Falha fechada: antes de excluir, verifica a pasta real no Drive.
+    if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) {
+      return resposta({ sucesso: false, mensagem: "Não foi possível verificar os anexos no Google Drive. A despesa foi preservada." }, 503);
+    }
+    const checkResponse = await fetch(env.GAS_WEBAPP_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "checkExpenseAttachmentsWorker",
+        internalSecret: env.GAS_UPLOAD_SECRET,
+        evento,
+        numero
+      }),
+      redirect: "follow"
+    });
+    const checkRaw = await checkResponse.text();
+    let checkResult;
+    try { checkResult = JSON.parse(checkRaw); }
+    catch (_) { return resposta({ sucesso: false, mensagem: "O Google Apps Script retornou uma resposta inválida. A despesa foi preservada." }, 502); }
+    if (!checkResponse.ok || checkResult.sucesso !== true || !checkResult.dados) {
+      return resposta({ sucesso: false, mensagem: checkResult.mensagem || "Não foi possível verificar os anexos no Google Drive. A despesa foi preservada." }, 502);
+    }
+    if (checkResult.dados.possuiAnexos === true || Number(checkResult.dados.quantidade || 0) > 0) {
+      return resposta({
+        sucesso: false,
+        mensagem: "Esta despesa possui arquivos no Google Drive. Para preservar os documentos, a exclusão foi bloqueada. Arquive a despesa ou transfira os anexos por um procedimento seguro.",
+        dados: { evento, numero, quantidadeAnexos: Number(checkResult.dados.quantidade || 0) }
+      }, 409);
+    }
+
     await env.DB.prepare("DELETE FROM expenses WHERE event_id = ? AND expense_number = ?").bind(evento, numero).run();
     return resposta({ sucesso: true, mensagem: "Despesa excluída com sucesso.", dados: { numero, evento } });
   } catch (erro) {
@@ -3457,8 +3599,8 @@ async function listarDespesasD1(request, env, body = null) {
         FROM expense_payments p WHERE p.expense_id=? ORDER BY p.payment_date, p.created_at
       `).bind(item.id).all();
       const pagamentos = await Promise.all((historico.results||[]).map(async pay => {
-        const anexos = await env.DB.prepare(`SELECT drive_file_id,file_name,description,drive_url,created_at FROM expense_payment_attachments WHERE payment_id=? ORDER BY created_at`).bind(pay.id).all();
-        return { id:pay.id, valor:Number(pay.amount_cents||0)/100, data:pay.payment_date||"", forma:pay.payment_method||"", observacao:pay.observation||"", anexos:(anexos.results||[]).map(a=>({fileId:a.drive_file_id,nome:a.file_name,descricao:a.description,url:a.drive_url||"",criadoEm:a.created_at||""})) };
+        const anexos = await env.DB.prepare(`SELECT drive_file_id,file_name,description,created_at FROM expense_payment_attachments WHERE payment_id=? ORDER BY created_at`).bind(pay.id).all();
+        return { id:pay.id, valor:Number(pay.amount_cents||0)/100, data:pay.payment_date||"", forma:pay.payment_method||"", observacao:pay.observation||"", anexos:(anexos.results||[]).map(a=>({fileId:a.drive_file_id,nome:a.file_name,descricao:a.description,criadoEm:a.created_at||""})) };
       }));
       const pago = Number(item.paid_cents||0) || (String(item.status||"").toUpperCase()==="PAGO" ? Number(item.amount_cents||0) : 0);
       return {
@@ -3503,14 +3645,19 @@ async function chamarGasArquivoInscricao(env, payload) {
 async function sincronizarDocumentosInscricaoDrive(env, inscricao) {
   const dados = await chamarGasArquivoInscricao(env, { action:"listRegistrationFilesWorker", evento:inscricao.event_id, numero:inscricao.registration_number, cpf:inscricao.cpf || "" });
   const arquivos = Array.isArray(dados.arquivos) ? dados.arquivos : [];
+  const fileIdsAtivos = new Set();
   for (const arquivo of arquivos) {
     const fileId = String(arquivo.fileId || "").trim();
     if (!fileId) continue;
+    fileIdsAtivos.add(fileId);
     const existente = await env.DB.prepare("SELECT id FROM registration_documents WHERE registration_id=? AND object_key=? LIMIT 1").bind(inscricao.id,"drive:"+fileId).first();
     if (existente) continue;
     await env.DB.prepare(`INSERT INTO registration_documents (id,registration_id,file_name,object_key,content_type) VALUES (?,?,?,?,?)`)
       .bind(`RDOC-${crypto.randomUUID().toUpperCase()}`,inscricao.id,String(arquivo.nome||"Documento"),"drive:"+fileId,String(arquivo.mimeType||"application/octet-stream")).run();
   }
+  // O D1 pode conter vínculos antigos cujo arquivo foi movido ou enviado à lixeira.
+  // Não apagamos esses metadados: apenas deixamos de exibi-los como arquivos disponíveis.
+  return fileIdsAtivos;
 }
 
 async function gerenciarDocumentoInscricao(request, env) {
@@ -3528,38 +3675,52 @@ async function gerenciarDocumentoInscricao(request, env) {
   if (!inscricao) return resposta({sucesso:false,mensagem:"Inscrição não encontrada neste evento."},404);
 
   const action = String(body.action||"upload").trim().toLowerCase();
+  let arquivoDrivePreservado = null;
+  let uploadDriveIniciado = false;
+  const fileName = String(body.fileName||body.nome||"").trim();
   try {
     if (action === "listar") {
-      await sincronizarDocumentosInscricaoDrive(env,inscricao);
+      const fileIdsAtivos = await sincronizarDocumentosInscricaoDrive(env,inscricao);
       const docs = await env.DB.prepare("SELECT file_name,object_key,content_type FROM registration_documents WHERE registration_id=? ORDER BY created_at").bind(inscricao.id).all();
-      return resposta({sucesso:true,dados:{arquivos:(docs.results||[]).filter(d=>String(d.object_key||"").startsWith("drive:")).map(d=>({nome:d.file_name,fileId:String(d.object_key).slice(6),mimeType:d.content_type||"application/octet-stream",viaWorker:true}))}});
+      return resposta({sucesso:true,dados:{arquivos:(docs.results||[]).filter(d=>String(d.object_key||"").startsWith("drive:") && fileIdsAtivos.has(String(d.object_key).slice(6))).map(d=>({nome:d.file_name,fileId:String(d.object_key).slice(6),mimeType:d.content_type||"application/octet-stream",viaWorker:true}))}});
     }
     if (action !== "upload") return resposta({sucesso:false,mensagem:"Ação de documento inválida."},400);
-    const fileName = String(body.fileName||body.nome||"").trim();
     const mimeType = String(body.mimeType||"").trim().toLowerCase();
     const base64 = String(body.fileBase64||body.arquivoBase64||"").trim();
     const permitidos = new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
     if (!fileName || fileName.length>180) return resposta({sucesso:false,mensagem:"Nome de arquivo inválido."},400);
-    if (!permitidos.has(mimeType)) return resposta({sucesso:false,mensagem:"Formato não permitido. Envie PDF, JPG, PNG ou WEBP."},400);
-    if (!base64 || base64.length>7*1024*1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return resposta({sucesso:false,mensagem:"Arquivo vazio, inválido ou maior que 5 MB."},400);
-    let bytes;
-    try { const binary=atob(base64); bytes=new Uint8Array(binary.length); for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i); }
-    catch (_) { return resposta({sucesso:false,mensagem:"O conteúdo do arquivo é inválido."},400); }
-    if (!bytes.length || bytes.length>5*1024*1024) return resposta({sucesso:false,mensagem:"O arquivo deve ter no máximo 5 MB."},400);
+    const validacaoArquivo = validarArquivoUploadBase64(base64,mimeType,Array.from(permitidos));
+    if (!validacaoArquivo.valido) return resposta({sucesso:false,mensagem:validacaoArquivo.mensagem},400);
+    const bytes = validacaoArquivo.bytes;
 
+    uploadDriveIniciado = true;
     const salvo = await chamarGasArquivoInscricao(env,{
       action:"uploadAnexoInscricaoWorker",evento,numero:inscricao.registration_number,nome:fileName,mimeType,arquivoBase64:base64,
       nomeAtleta:inscricao.name,cpf:inscricao.cpf||"",tipoDocumento:String(body.tipoDocumento||"ANEXO")
     });
-    if (!salvo.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
+    arquivoDrivePreservado = salvo;
+    if (!salvo.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo; o resultado do upload é indeterminado.");
+    uploadDriveIniciado = false;
     const objectKey="drive:"+salvo.fileId;
     const existente=await env.DB.prepare("SELECT id FROM registration_documents WHERE registration_id=? AND object_key=? LIMIT 1").bind(inscricao.id,objectKey).first();
     if(!existente) await env.DB.prepare(`INSERT INTO registration_documents (id,registration_id,file_name,object_key,content_type) VALUES (?,?,?,?,?)`)
       .bind(`RDOC-${crypto.randomUUID().toUpperCase()}`,inscricao.id,String(salvo.nome||fileName),objectKey,String(salvo.mimeType||mimeType)).run();
     return resposta({sucesso:true,mensagem:"Arquivo enviado e vinculado à inscrição.",dados:{fileId:salvo.fileId,nome:salvo.nome||fileName,mimeType:salvo.mimeType||mimeType,viaWorker:true}});
   } catch(error) {
-    console.error("ERRO AO GERENCIAR ANEXO DA INSCRIÇÃO:",error?.message||String(error));
-    return resposta({sucesso:false,mensagem:error?.message||"Não foi possível salvar o arquivo da inscrição."},502);
+    console.error("ERRO AO GERENCIAR ANEXO DA INSCRIÇÃO:",{
+      erro:error?.message||String(error),
+      arquivoDrivePreservado:arquivoDrivePreservado ? {evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,fileId:arquivoDrivePreservado.fileId,nome:arquivoDrivePreservado.nome||fileName} : null,
+      uploadDriveIndeterminado: uploadDriveIniciado ? {evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,nome:fileName} : null
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:arquivoDrivePreservado?.fileId
+        ? "O arquivo foi enviado ao Google Drive, mas não foi possível registrar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
+        : (uploadDriveIniciado ? "Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta da inscrição antes de tentar novamente." : (error?.message||"Não foi possível salvar o arquivo da inscrição.")),
+      dados:arquivoDrivePreservado?.fileId
+        ? {arquivoPreservado:true,evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,fileId:arquivoDrivePreservado.fileId,nome:arquivoDrivePreservado.nome||fileName}
+        : (uploadDriveIniciado ? {uploadDriveIndeterminado:true,evento,inscricaoId:inscricao.id,numero:inscricao.registration_number,nome:fileName,conferirPastaAntesDeReenviar:true} : undefined)
+    },502);
   }
 }
 
@@ -3752,15 +3913,17 @@ async function gerenciarArquivoGpxPercurso(request, env) {
   if(!(await acessoEventoPermitido(admin,evento,env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento."},403);
   const route=await env.DB.prepare("SELECT id,event_id,name,gpx_object_key,gpx_file_name FROM routes WHERE id=? AND event_id=? LIMIT 1").bind(routeId,evento).first();
   if(!route) return resposta({sucesso:false,mensagem:"Percurso não encontrado para o evento selecionado."},404);
+  let arquivoGpxEnviado = null;
+  let tentativaUploadGpx = false;
   try {
     if(action==="remove"||action==="remover"){
       const oldRef=String(route.gpx_object_key||"");
       await env.DB.prepare("UPDATE routes SET gpx_object_key=NULL,gpx_file_name=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind(routeId,evento).run();
-      if(oldRef.startsWith("drive:")) {
-        try { await chamarGasPercurso(env,{action:"deleteRouteGpxWorker",fileId:oldRef.slice(6),eventId:evento,routeId}); }
-        catch(err){ console.error("Não foi possível remover o GPX antigo do Drive:",err?.message||String(err)); }
-      }
-      return resposta({sucesso:true,mensagem:"Arquivo GPX removido do percurso.",dados:{routeId}});
+      return resposta({
+        sucesso:true,
+        mensagem:"GPX desvinculado do percurso. O arquivo original foi preservado no Google Drive.",
+        dados:{routeId,arquivoPreservado:oldRef.startsWith("drive:")}
+      });
     }
     if(action!=="upload"&&action!=="replace") return resposta({sucesso:false,mensagem:"Ação de arquivo GPX inválida."},400);
     const fileName=String(body.fileName||"").trim(), base64=String(body.fileBase64||"").trim();
@@ -3770,18 +3933,34 @@ async function gerenciarArquivoGpxPercurso(request, env) {
     if(!binary.length||binary.length>5*1024*1024) return resposta({sucesso:false,mensagem:"O arquivo GPX deve ter no máximo 5 MB."},400);
     let xml; try{xml=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));}catch(_){return resposta({sucesso:false,mensagem:"O GPX precisa estar codificado em UTF-8."},400);}
     if(/<!DOCTYPE|<!ENTITY/i.test(xml)||!/<(?:[\w.-]+:)?gpx\b/i.test(xml)||!/<\/(?:[\w.-]+:)?gpx\s*>/i.test(xml)) return resposta({sucesso:false,mensagem:"O arquivo não parece ser um GPX/XML válido."},400);
+    tentativaUploadGpx = true;
     const uploaded=await chamarGasPercurso(env,{action:"uploadRouteGpxWorker",eventId:evento,routeId,fileName,mimeType:"application/gpx+xml",fileBase64:base64});
     if(!uploaded.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
+    arquivoGpxEnviado = uploaded;
+    tentativaUploadGpx = false;
     const oldRef=String(route.gpx_object_key||"");
     await env.DB.prepare("UPDATE routes SET gpx_object_key=?,gpx_file_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind("drive:"+uploaded.fileId,String(uploaded.nome||fileName),routeId,evento).run();
     if(oldRef.startsWith("drive:")&&oldRef.slice(6)!==uploaded.fileId){
-      try{await chamarGasPercurso(env,{action:"deleteRouteGpxWorker",fileId:oldRef.slice(6),eventId:evento,routeId});}
-      catch(err){console.error("GPX anterior permaneceu no Drive após substituição:",err?.message||String(err));}
+      // A versão anterior permanece na pasta do percurso para evitar perda de documentos.
+      console.info("GPX anterior preservado no Drive após substituição:", {evento,routeId,fileId:oldRef.slice(6)});
     }
     return resposta({sucesso:true,mensagem:"Arquivo GPX enviado com sucesso.",dados:{routeId,nomeArquivo:uploaded.nome||fileName}});
   }catch(error){
-    console.error("ERRO AO GERENCIAR GPX DO PERCURSO:",error?.message||String(error));
-    return resposta({sucesso:false,mensagem:error?.message||"Não foi possível salvar o arquivo GPX."},502);
+    const uploadDriveIndeterminado = tentativaUploadGpx && !arquivoGpxEnviado;
+    console.error("ERRO AO GERENCIAR GPX DO PERCURSO:",{
+      erro:error?.message||String(error),
+      arquivoDrivePreservado:arquivoGpxEnviado ? {evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||"percurso.gpx"} : null,
+      uploadDriveIndeterminado:uploadDriveIndeterminado ? {evento,routeId,fileName} : null
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:arquivoGpxEnviado
+        ? "O GPX foi enviado ao Google Drive, mas não foi possível atualizar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
+        : (uploadDriveIndeterminado ? "Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta deste percurso antes de tentar novamente." : (error?.message||"Não foi possível salvar o arquivo GPX.")),
+      dados:arquivoGpxEnviado
+        ? {arquivoPreservado:true,evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||"percurso.gpx"}
+        : (uploadDriveIndeterminado ? {uploadDriveIndeterminado:true,evento,routeId,fileName,conferirPastaAntesDeReenviar:true} : undefined)
+    },502);
   }
 }
 
@@ -4086,18 +4265,32 @@ async function gerenciarCatalogo(request, env) {
 async function uploadAnexoDespesaViaDrive(env, body) {
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({ sucesso:false, mensagem:"Sessão inválida ou expirada." },401);
-  if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) return resposta({ sucesso:false, mensagem:"Integração segura com Google Drive não configurada no Worker." },500);
-  const payload = { action:"uploadAnexoDespesaWorker", internalSecret:env.GAS_UPLOAD_SECRET, evento:body.evento, numero:body.numero, nome:body.nome, mimeType:body.mimeType, arquivoBase64:body.arquivoBase64 };
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const numero = Number(body.numero);
+  if (!evento || evento.length > 100 || !Number.isSafeInteger(numero) || numero < 1) {
+    return resposta({sucesso:false,mensagem:"Evento ou número da despesa inválido."},400);
+  }
+  if (!(await acessoEventoPermitido(admin, evento, env))) {
+    return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento ou ele está inativo."},403);
+  }
+  const despesa = await env.DB.prepare("SELECT id FROM expenses WHERE event_id=? AND expense_number=? LIMIT 1").bind(evento,numero).first();
+  if (!despesa) return resposta({sucesso:false,mensagem:"Despesa não encontrada para este evento."},404);
+  const validacaoArquivo = validarArquivoUploadBase64(body.arquivoBase64,body.mimeType,["application/pdf","image/jpeg","image/png","image/webp"]);
+  if (!validacaoArquivo.valido) return resposta({sucesso:false,mensagem:validacaoArquivo.mensagem},400);
+  if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) return resposta({sucesso:false, mensagem:"Integração segura com Google Drive não configurada no Worker."},500);
+  const nomeArquivo = String(body.nome || "anexo").trim();
+  const payload = { action:"uploadAnexoDespesaWorker", internalSecret:env.GAS_UPLOAD_SECRET, evento, numero, nome:nomeArquivo, mimeType:body.mimeType, arquivoBase64:body.arquivoBase64 };
   try {
     const upstream = await fetch(env.GAS_WEBAPP_URL, { method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(payload), redirect:"follow" });
     const raw = await upstream.text();
     let result;
-    try { result = JSON.parse(raw); } catch (_) { return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida."},502); }
-    if (!upstream.ok || !result.sucesso) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível enviar o arquivo ao Google Drive."},502);
+    try { result = JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida; o resultado do upload é indeterminado."); }
+    if (!upstream.ok || !result.sucesso) throw new Error(result.mensagem||"O Google Apps Script não confirmou o envio; o resultado do upload é indeterminado.");
+    if (!result.dados?.fileId) throw new Error("O Google Apps Script não confirmou o identificador do arquivo; o resultado do upload é indeterminado.");
     return resposta({sucesso:true,dados:result.dados});
   } catch (error) {
-    console.error("ERRO NO PROXY DE UPLOAD DRIVE:",error?.message||String(error));
-    return resposta({sucesso:false,mensagem:"Falha na comunicação com o Google Drive."},502);
+    console.error("ERRO NO PROXY DE UPLOAD DRIVE:",{erro:error?.message||String(error),uploadDriveIndeterminado:{evento,numero,nome:nomeArquivo}});
+    return resposta({sucesso:false,mensagem:"Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta desta despesa antes de tentar novamente para evitar anexos duplicados.",dados:{uploadDriveIndeterminado:true,evento,numero,nome:nomeArquivo,conferirPastaAntesDeReenviar:true}},502);
   }
 }
 
@@ -4117,7 +4310,7 @@ async function obterArquivoAnexoDespesa(request, env) {
 
   // Autoriza somente arquivos realmente vinculados a uma parcela de despesa do evento.
   const vinculo = await env.DB.prepare(`
-    SELECT a.drive_file_id
+    SELECT a.drive_file_id,e.expense_number
     FROM expense_payment_attachments a
     JOIN expense_payments p ON p.id=a.payment_id
     JOIN expenses e ON e.id=p.expense_id
@@ -4134,7 +4327,7 @@ async function obterArquivoAnexoDespesa(request, env) {
     const upstream = await fetch(env.GAS_WEBAPP_URL, {
       method:"POST",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
-      body:JSON.stringify({action:"getExpenseFileWorker", internalSecret:env.GAS_UPLOAD_SECRET, fileId}),
+      body:JSON.stringify({action:"getExpensePaymentAttachmentWorker", internalSecret:env.GAS_UPLOAD_SECRET, fileId, evento, numero:vinculo.expense_number}),
       redirect:"follow"
     });
     const raw = await upstream.text();
@@ -4202,46 +4395,81 @@ async function registrarPagamentoDespesa(env, body) {
 async function vincularAnexoPagamento(env, body) {
   const admin=await validarSessao(body.token,env);
   if(!admin) return resposta({sucesso:false,mensagem:"Sessão inválida ou expirada."},401);
+  const evento=String(body.evento||"").trim().toUpperCase();
+  if(!evento || evento.length>100) return resposta({sucesso:false,mensagem:"Evento inválido."},400);
+  if(!(await acessoEventoPermitido(admin,evento,env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento ou ele está inativo."},403);
   const paymentId=String(body.paymentId||"").trim();
   const fileId=String(body.fileId||"").trim();
   const fileName=String(body.nome||"").trim();
   const description=String(body.descricao||"").trim();
-  const url=String(body.url||"").trim();
   if(!paymentId||!fileId||!fileName||!description) return resposta({sucesso:false,mensagem:"Informe o arquivo e sua descrição."},400);
   try {
-    const pagamento=await env.DB.prepare(`SELECT p.id FROM expense_payments p JOIN expenses e ON e.id=p.expense_id WHERE p.id=? AND e.event_id=?`).bind(paymentId,String(body.evento||"").toUpperCase()).first();
+    const pagamento=await env.DB.prepare(`SELECT p.id,e.expense_number FROM expense_payments p JOIN expenses e ON e.id=p.expense_id WHERE p.id=? AND e.event_id=?`).bind(paymentId,evento).first();
     if(!pagamento) return resposta({sucesso:false,mensagem:"Parcela não encontrada."},404);
+    if(!env.GAS_WEBAPP_URL||!env.GAS_UPLOAD_SECRET) return resposta({sucesso:false,mensagem:"Integração segura com Google Drive não configurada."},503);
+    const upstream=await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"checkExpenseAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,evento,numero:Number(pagamento.expense_number),fileId}),redirect:"follow"});
+    const raw=await upstream.text();let result;
+    try{result=JSON.parse(raw);}catch(_){return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida ao validar o anexo."},502);}
+    if(!upstream.ok||!result.sucesso||!result.dados?.valid){
+      return resposta({sucesso:false,mensagem:result.mensagem||"O arquivo não pertence à pasta desta despesa."},404);
+    }
+    const existente=await env.DB.prepare("SELECT id FROM expense_payment_attachments WHERE payment_id=? AND drive_file_id=? LIMIT 1").bind(paymentId,fileId).first();
+    if(existente) return resposta({sucesso:false,mensagem:"Este arquivo já está vinculado a esta parcela."},409);
     const id=crypto.randomUUID();
-    await env.DB.prepare(`INSERT INTO expense_payment_attachments (id,payment_id,drive_file_id,file_name,description,drive_url) VALUES (?,?,?,?,?,?)`).bind(id,paymentId,fileId,fileName,description,url||null).run();
-    return resposta({sucesso:true,dados:{id,paymentId,fileId,nome:fileName,descricao:description,url}});
+    await env.DB.prepare(`INSERT INTO expense_payment_attachments (id,payment_id,drive_file_id,file_name,description,drive_url) VALUES (?,?,?,?,?,NULL)`).bind(id,paymentId,fileId,fileName,description).run();
+    return resposta({sucesso:true,dados:{id,paymentId,fileId,nome:fileName,descricao:description}});
   } catch(e) {
-    console.error("ERRO AO VINCULAR ANEXO:",e?.message||String(e));
-    return resposta({sucesso:false,mensagem:"Arquivo foi enviado ao Drive, mas não foi possível registrar sua descrição no banco."},500);
+    console.error("ERRO AO VINCULAR ANEXO. ARQUIVO PRESERVADO NO DRIVE:",{
+      erro:e?.message||String(e),evento,paymentId,fileId,fileName
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:"Arquivo enviado ao Drive, mas o vínculo não foi registrado no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa.",
+      dados:{arquivoPreservado:true,evento,paymentId,fileId,nome:fileName}
+    },500);
   }
 }
-
 
 async function uploadAnexoPatrocinioViaDrive(env, body) {
   const admin = await validarSessao(body.token, env);
   if (!admin) return resposta({sucesso:false,mensagem:"Sessão inválida ou expirada."},401);
   if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) return resposta({sucesso:false,mensagem:"Integração segura com Google Drive não configurada no Worker."},500);
   const evento = String(body.evento || "").trim().toUpperCase();
+  const recebimentoId = String(body.recebimentoId || "").trim();
   const nome = String(body.nome || "").trim();
   const mimeType = String(body.mimeType || "").trim().toLowerCase();
   const arquivoBase64 = String(body.arquivoBase64 || "").trim();
-  if (!evento || !nome || !arquivoBase64) return resposta({sucesso:false,mensagem:"Informe o evento e o arquivo."},400);
-  if (!["application/pdf","image/jpeg","image/png"].includes(mimeType)) return resposta({sucesso:false,mensagem:"Formato não permitido. Envie PDF, JPG ou PNG."},400);
-  if (arquivoBase64.length > 7 * 1024 * 1024) return resposta({sucesso:false,mensagem:"Arquivo muito grande. O limite é de 5 MB."},400);
-  const payload = {action:"uploadAnexoPatrocinioWorker",internalSecret:env.GAS_UPLOAD_SECRET,evento,nome,mimeType,arquivoBase64};
+  if (!evento || !recebimentoId || !nome || !arquivoBase64) return resposta({sucesso:false,mensagem:"Informe o evento, o recebimento e o arquivo."},400);
+  const recebimento = await env.DB.prepare("SELECT id,receipt_number FROM sponsorship_receipts WHERE id=? AND event_id=? LIMIT 1").bind(recebimentoId,evento).first();
+  if (!recebimento) return resposta({sucesso:false,mensagem:"Recebimento não encontrado para este evento."},404);
+  const validacaoArquivo = validarArquivoUploadBase64(arquivoBase64,mimeType,["application/pdf","image/jpeg","image/png"]);
+  if (!validacaoArquivo.valido) return resposta({sucesso:false,mensagem:validacaoArquivo.mensagem},400);
+  const payload = {action:"uploadAnexoPatrocinioWorker",internalSecret:env.GAS_UPLOAD_SECRET,evento,recebimentoId,numeroRecebimento:Number(recebimento.receipt_number),nome,mimeType,arquivoBase64};
+  let arquivoDrive = null;
   try {
     const upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow"});
     const raw = await upstream.text(); let result;
-    try { result = JSON.parse(raw); } catch (_) { return resposta({sucesso:false,mensagem:"O Google Apps Script retornou uma resposta inválida."},502); }
-    if (!upstream.ok || !result.sucesso) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível enviar o comprovante ao Google Drive."},502);
-    return resposta({sucesso:true,dados:result.dados});
+    try { result = JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida; o resultado do upload é indeterminado."); }
+    if (!upstream.ok || !result.sucesso || !result.dados?.fileId) throw new Error(result.mensagem||"O Google Apps Script não confirmou o envio do comprovante; o resultado do upload é indeterminado.");
+    arquivoDrive = result.dados;
+    const attachmentId = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO sponsorship_receipt_attachments (attachment_id,receipt_id,event_id,drive_file_id,file_name,mime_type,file_size,uploaded_by,created_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)")
+      .bind(attachmentId,recebimentoId,evento,result.dados.fileId,nome,mimeType,Number(result.dados.tamanho||0),admin.id||null).run();
+    return resposta({sucesso:true,dados:{...result.dados,attachment_id:attachmentId}});
   } catch(error) {
-    console.error("ERRO NO UPLOAD DO COMPROVANTE DE PATROCÍNIO:",error?.message||String(error));
-    return resposta({sucesso:false,mensagem:"Falha na comunicação com o Google Drive."},502);
+    console.error("ERRO NO UPLOAD DO COMPROVANTE DE PATROCÍNIO:",{
+      erro:error?.message||String(error),
+      arquivoDrivePreservado:arquivoDrive ? {evento,recebimentoId,fileId:arquivoDrive.fileId,nome:arquivoDrive.nome||nome} : null
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:arquivoDrive
+        ? "O comprovante foi enviado ao Google Drive, mas não foi possível registrar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
+        : "Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta deste recebimento antes de tentar novamente para evitar comprovantes duplicados.",
+      dados:arquivoDrive
+        ? {arquivoPreservado:true,eventId:evento,recebimentoId,fileId:arquivoDrive.fileId,nome:arquivoDrive.nome||nome}
+        : {uploadDriveIndeterminado:true,eventId:evento,recebimentoId,nome,conferirPastaAntesDeReenviar:true}
+    },502);
   }
 }
 
@@ -4257,9 +4485,13 @@ async function obterArquivoComprovantePatrocinio(request, env) {
     return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento."},403);
   }
   const vinculo = await env.DB.prepare(`
-    SELECT id FROM sponsorship_receipts
-    WHERE proof_file_id=? AND event_id=? LIMIT 1
-  `).bind(fileId,evento).first();
+    SELECT id, receipt_number, 0 AS legado FROM sponsorship_receipts WHERE proof_file_id=? AND event_id=?
+    UNION ALL
+    SELECT r.id, r.receipt_number, 1 AS legado FROM sponsorship_receipt_attachments a
+    INNER JOIN sponsorship_receipts r ON r.id=a.receipt_id AND r.event_id=a.event_id
+    WHERE a.drive_file_id=? AND a.event_id=?
+    LIMIT 1
+  `).bind(fileId,evento,fileId,evento).first();
   if (!vinculo) return resposta({sucesso:false,mensagem:"Comprovante não encontrado ou sem permissão."},404);
   if (!env.GAS_WEBAPP_URL || !env.GAS_UPLOAD_SECRET) {
     return resposta({sucesso:false,mensagem:"Integração com Google Drive não configurada."},500);
@@ -4268,7 +4500,7 @@ async function obterArquivoComprovantePatrocinio(request, env) {
     const upstream = await fetch(env.GAS_WEBAPP_URL,{
       method:"POST",
       headers:{"Content-Type":"text/plain;charset=utf-8"},
-      body:JSON.stringify({action:"getExpenseFileWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId}),
+      body:JSON.stringify(vinculo.legado ? {action:"getLegacySponsorshipAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId,evento} : {action:"getSponsorshipAttachmentWorker",internalSecret:env.GAS_UPLOAD_SECRET,fileId,evento,recebimentoId:vinculo.id,numeroRecebimento:Number(vinculo.receipt_number)}),
       redirect:"follow"
     });
     const raw = await upstream.text();
@@ -4306,6 +4538,9 @@ async function gerenciarPatrocinios(request, env) {
   if (!evento || evento.length > 100) return resposta({ sucesso: false, mensagem: "Evento inválido." }, 400);
   const existe = await env.DB.prepare("SELECT id FROM events WHERE id=? LIMIT 1").bind(evento).first();
   if (!existe) return resposta({ sucesso: false, mensagem: "Evento não encontrado." }, 404);
+  if (!(await acessoEventoPermitido(admin, evento, env))) {
+    return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento ou ele está inativo."},403);
+  }
   try {
     if (body.action === "uploadAnexoPatrocinio") return await uploadAnexoPatrocinioViaDrive(env, body);
     if (body.action === "criarPatrocinio" || body.action === "editarPatrocinio") {
@@ -4314,9 +4549,6 @@ async function gerenciarPatrocinios(request, env) {
       const data = String(body.dataRecebimento || "").trim();
       const forma = String(body.formaPagamento || "").trim();
       const observacoes = String(body.observacoes || "").trim();
-      const proofFileId = String(body.proofFileId || "").trim();
-      const proofFileName = String(body.proofFileName || "").trim();
-      const proofUrl = String(body.proofUrl || "").trim();
       if (!patrocinador || patrocinador.length > 150) return resposta({sucesso:false,mensagem:"Informe um nome de patrocinador válido."},400);
       if (!Number.isFinite(valor) || valor <= 0 || valor > 999999999) return resposta({sucesso:false,mensagem:"Informe um valor válido."},400);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || Number.isNaN(Date.parse(data + "T00:00:00Z"))) return resposta({sucesso:false,mensagem:"Informe uma data válida."},400);
@@ -4324,25 +4556,45 @@ async function gerenciarPatrocinios(request, env) {
       const cents = Math.round(valor * 100);
       if (body.action === "criarPatrocinio") {
         const id = crypto.randomUUID();
-        await env.DB.prepare(`INSERT INTO sponsorship_receipts (id,event_id,sponsor_name,amount_cents,received_date,payment_method,notes,created_by,proof_file_id,proof_file_name,proof_url) VALUES (?,?,?,?,?,?,?,?,?,?,?)`).bind(id,evento,patrocinador,cents,data,forma,observacoes,admin.id||null,proofFileId||null,proofFileName||null,proofUrl||null).run();
+        const contador = await env.DB.prepare(`INSERT INTO sponsorship_receipt_counters (event_id,last_number) VALUES (?,1) ON CONFLICT(event_id) DO UPDATE SET last_number=last_number+1 RETURNING last_number`).bind(evento).first();
+        const receiptNumber = Number(contador?.last_number || 0);
+        if (!receiptNumber) throw new Error("Não foi possível gerar a numeração do recebimento.");
+        await env.DB.prepare(`INSERT INTO sponsorship_receipts (id,event_id,receipt_number,sponsor_name,amount_cents,received_date,payment_method,notes,created_by) VALUES (?,?,?,?,?,?,?,?,?)`).bind(id,evento,receiptNumber,patrocinador,cents,data,forma,observacoes,admin.id||null).run();
         return resposta({sucesso:true,mensagem:"Recebimento de patrocínio registrado.",dados:{id}});
       }
       const id = String(body.id || "");
       if (!id) return resposta({sucesso:false,mensagem:"Identificador do recebimento inválido."},400);
       const atual = await env.DB.prepare("SELECT id,proof_file_id,proof_file_name,proof_url FROM sponsorship_receipts WHERE id=? AND event_id=?").bind(id,evento).first();
       if (!atual) return resposta({sucesso:false,mensagem:"Recebimento não encontrado."},404);
-      await env.DB.prepare(`UPDATE sponsorship_receipts SET sponsor_name=?,amount_cents=?,received_date=?,payment_method=?,notes=?,proof_file_id=?,proof_file_name=?,proof_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?`).bind(patrocinador,cents,data,forma,observacoes,proofFileId||atual.proof_file_id,proofFileName||atual.proof_file_name,proofUrl||atual.proof_url,id,evento).run();
+      await env.DB.prepare(`UPDATE sponsorship_receipts SET sponsor_name=?,amount_cents=?,received_date=?,payment_method=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?`).bind(patrocinador,cents,data,forma,observacoes,id,evento).run();
       return resposta({sucesso:true,mensagem:"Recebimento atualizado.",dados:{id}});
     }
     if (body.action === "excluirPatrocinio") {
       const id = String(body.id || "");
       if (!id) return resposta({sucesso:false,mensagem:"Identificador do recebimento inválido."},400);
+      const atual = await env.DB.prepare("SELECT id,proof_file_id,proof_url FROM sponsorship_receipts WHERE id=? AND event_id=?").bind(id,evento).first();
+      if (!atual) return resposta({sucesso:false,mensagem:"Recebimento não encontrado."},404);
+      const anexos = await env.DB.prepare("SELECT COUNT(*) AS total FROM sponsorship_receipt_attachments WHERE receipt_id=? AND event_id=?").bind(id,evento).first();
+      const quantidadeAnexos = Number(anexos?.total || 0);
+      if (quantidadeAnexos > 0 || String(atual.proof_file_id || "").trim() || String(atual.proof_url || "").trim()) {
+        return resposta({
+          sucesso:false,
+          mensagem:"Este recebimento possui comprovante(s) vinculado(s). Para preservar os documentos, a exclusão foi bloqueada. Arquive o recebimento ou transfira os anexos por um procedimento seguro.",
+          dados:{id,quantidadeAnexos,possuiComprovanteLegado:Boolean(String(atual.proof_file_id || "").trim() || String(atual.proof_url || "").trim())}
+        },409);
+      }
       const result = await env.DB.prepare("DELETE FROM sponsorship_receipts WHERE id=? AND event_id=?").bind(id,evento).run();
       if (!Number(result.meta?.changes || 0)) return resposta({sucesso:false,mensagem:"Recebimento não encontrado."},404);
       return resposta({sucesso:true,mensagem:"Recebimento excluído.",dados:{id}});
     }
-    const result = await env.DB.prepare(`SELECT id,sponsor_name,amount_cents,received_date,payment_method,notes,proof_file_id,proof_file_name,proof_url,created_at FROM sponsorship_receipts WHERE event_id=? ORDER BY received_date DESC,created_at DESC`).bind(evento).all();
-    const patrocinios = (result.results || []).map(x => ({id:x.id,patrocinador:x.sponsor_name||"",valor:Number(x.amount_cents||0)/100,dataRecebimento:x.received_date||"",formaPagamento:x.payment_method||"",observacoes:x.notes||"",proofFileId:x.proof_file_id||"",proofFileName:x.proof_file_name||"",proofUrl:x.proof_url||"",criadoEm:x.created_at||""}));
+    const result = await env.DB.prepare(`SELECT id,receipt_number,sponsor_name,amount_cents,received_date,payment_method,notes,proof_file_id,proof_file_name,created_at FROM sponsorship_receipts WHERE event_id=? ORDER BY received_date DESC,created_at DESC`).bind(evento).all();
+    const anexosResult = await env.DB.prepare("SELECT attachment_id,receipt_id,drive_file_id,file_name,mime_type,file_size,created_at FROM sponsorship_receipt_attachments WHERE event_id=? ORDER BY created_at").bind(evento).all();
+    const anexosPorRecebimento = new Map();
+    for (const a of (anexosResult.results || [])) {
+      if (!anexosPorRecebimento.has(a.receipt_id)) anexosPorRecebimento.set(a.receipt_id, []);
+      anexosPorRecebimento.get(a.receipt_id).push({attachmentId:a.attachment_id,fileId:a.drive_file_id,nome:a.file_name||"Anexo",mimeType:a.mime_type||"application/octet-stream",tamanho:Number(a.file_size||0),criadoEm:a.created_at||""});
+    }
+    const patrocinios = (result.results || []).map(x => ({id:x.id,numero:Number(x.receipt_number||0),patrocinador:x.sponsor_name||"",valor:Number(x.amount_cents||0)/100,dataRecebimento:x.received_date||"",formaPagamento:x.payment_method||"",observacoes:x.notes||"",proofFileId:x.proof_file_id||"",proofFileName:x.proof_file_name||"",anexos:anexosPorRecebimento.get(x.id)||[],criadoEm:x.created_at||""}));
     return resposta({sucesso:true,dados:{evento,patrocinios,totalRecebido:patrocinios.reduce((s,x)=>s+Math.round(x.valor*100),0)/100}});
   } catch (erro) {
     console.error("ERRO AO GERENCIAR PATROCÍNIOS:",erro?.message||String(erro));
@@ -4429,6 +4681,8 @@ async function consultarStatusPorReferenciaPublica(request, env) {
   }
 }
 async function completarCadastroAtletaDuplaPublico(request, env) {
+  const arquivosDriveCriados = [];
+  let uploadDriveEmAndamento = null;
   try {
     const body=await request.json().catch(()=>({}));
     const evento=String(body.evento||"").trim().toUpperCase(),cpf=String(body.cpf||"").replace(/\D/g,""),a=body.atleta||{};
@@ -4493,7 +4747,29 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
       else if(mime==="image/webp")assinaturaValida=bytes.length>=12&&comecaCom([0x52,0x49,0x46,0x46])&&bytes[8]===0x57&&bytes[9]===0x45&&bytes[10]===0x42&&bytes[11]===0x50;
       if(!assinaturaValida)return resposta({sucesso:false,mensagem:"O conteúdo do arquivo não corresponde ao formato informado."},400);
     }
-    for(const d of docs){const salvo=await uploadDocumentoInscricaoDrive(env,{...d,evento,nomeAtleta:nome,cpf},String(registro.registration_number||"").split("-")[0]);await env.DB.prepare("INSERT INTO registration_documents(id,registration_id,file_name,object_key,content_type) VALUES(?,?,?,?,?)").bind("RDOC-"+crypto.randomUUID().toUpperCase(),registro.id,String(d.tipo).toUpperCase()+" - "+String(d.nome||"documento"),"drive:"+salvo.fileId,String(d.mimeType||"application/octet-stream")).run();}
+    for(const d of docs){
+      uploadDriveEmAndamento = {
+        evento,
+        numeroInscricao: String(registro.registration_number || ""),
+        tipo: String(d.tipo || "DOCUMENTO").toUpperCase(),
+        nome: String(d.nome || "documento")
+      };
+      const salvo = await uploadDocumentoInscricaoDrive(
+        env,
+        {...d,evento,nomeAtleta:nome,cpf},
+        String(registro.registration_number||"").split("-")[0]
+      );
+      if (!salvo.fileId) throw new Error("O Google Drive não confirmou o identificador do documento; o resultado do upload é indeterminado.");
+      arquivosDriveCriados.push({
+        evento,
+        numeroInscricao: String(registro.registration_number || ""),
+        tipo: String(d.tipo || "DOCUMENTO").toUpperCase(),
+        nome: salvo.nome || d.nome || "documento",
+        fileId: salvo.fileId
+      });
+      uploadDriveEmAndamento = null;
+      await env.DB.prepare("INSERT INTO registration_documents(id,registration_id,file_name,object_key,content_type) VALUES(?,?,?,?,?)").bind("RDOC-"+crypto.randomUUID().toUpperCase(),registro.id,String(d.tipo).toUpperCase()+" - "+String(d.nome||"documento"),"drive:"+salvo.fileId,String(d.mimeType||"application/octet-stream")).run();
+    }
     const pagamentoDividido=Number(registro.amount_cents||0)>0&&Number(parceiro?.amount_cents||0)>0;
     const pago=String(registro.payment_status||"").toUpperCase()==="PAGO"||(!pagamentoDividido&&String(parceiro?.payment_status||"").toUpperCase()==="PAGO");
     await env.DB.prepare("UPDATE registrations SET name=?,email=?,phone=?,birth_date=?,sex=?,state=?,city=?,pcd=?,team=?,payment_status=CASE WHEN ?=1 THEN 'PAGO' ELSE payment_status END,registration_status=CASE WHEN ?=1 THEN 'CONFIRMADO' ELSE 'PENDENTE' END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=? AND pair_id=?").bind(nome,email,telefone,nascimento,sexo,estado,cidade,pcd,equipe||null,pago?1:0,pago?1:0,registro.id,evento,registro.pair_id).run();
@@ -4544,7 +4820,24 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
       checkoutUrl:checkoutAtleta2?.url || "",
       orderNsu:checkoutAtleta2?.order_nsu || ""
     }});
-  }catch(e){console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",e?.message||String(e));return resposta({sucesso:false,mensagem:e?.message||"Não foi possível concluir o cadastro do Atleta 2."},500);}
+  }catch(e){
+    const uploadIndeterminado = Boolean(uploadDriveEmAndamento);
+    console.error("ERRO AO COMPLETAR CADASTRO DA DUPLA:",{
+      erro:e?.message||String(e),
+      arquivosDrivePreservados:arquivosDriveCriados,
+      uploadDriveIndeterminado:uploadDriveEmAndamento
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:(e?.message||"Não foi possível concluir o cadastro do Atleta 2.") +
+        (arquivosDriveCriados.length ? " Os documentos já enviados foram preservados no Google Drive; confira os IDs retornados para regularizar os vínculos." : "") +
+        (uploadIndeterminado ? " O resultado do último envio ao Google Drive não pôde ser confirmado. Confira a pasta da inscrição antes de tentar novamente para evitar duplicidade." : ""),
+      dados:{
+        ...(arquivosDriveCriados.length ? {arquivosDrivePreservados:arquivosDriveCriados} : {}),
+        ...(uploadIndeterminado ? {uploadDriveIndeterminado:uploadDriveEmAndamento,conferirPastaAntesDeReenviar:true} : {})
+      }
+    },500);
+  }
 }
 
 
@@ -5070,9 +5363,11 @@ export default {
 
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
+    const configuredOrigins = String(env.CORS_ALLOWED_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean);
+    const allowedOrigins = configuredOrigins.length ? new Set(configuredOrigins) : ALLOWED_ORIGINS;
     const aplicarCors = (response) => {
       const headers = new Headers(response.headers);
-      if (origin && ALLOWED_ORIGINS.has(origin)) {
+      if (origin && allowedOrigins.has(origin)) {
         headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -5247,6 +5542,24 @@ export default {
       if (url.pathname === "/admin/users" && request.method === "POST") {
         return await gerenciarUsuarios(request, env);
       }
+      if (url.pathname === "/admin/attachments/reconcile" && request.method === "POST") {
+        // Recurso de produção explicitamente habilitado; sempre somente leitura.
+        if (env.APP_ENV !== "PRODUCAO" || env.ATTACHMENT_RECONCILIATION_ENABLED !== "true") {
+          return resposta({ sucesso:false, mensagem:"Recurso não encontrado." },404);
+        }
+        const body = await request.clone().json().catch(() => ({})) || {};
+        const evento = String(body.evento || "").trim().toUpperCase();
+        if (!evento || !/^[A-Z0-9_-]{1,100}$/.test(evento)) {
+          return resposta({ sucesso:false, mensagem:"Informe um evento válido." },400);
+        }
+        const admin = await validarSessao(body.token,env);
+        if (!admin) return resposta({ sucesso:false, mensagem:"Sessão inválida ou expirada." },401);
+        if (!(await acessoEventoPermitido(admin,evento,env))) {
+          return resposta({ sucesso:false, mensagem:"Você não possui acesso a este evento." },403);
+        }
+        const relatorio = await reconcileAttachmentsForProduction(env,evento);
+        return resposta({ sucesso:true, dados:relatorio });
+      }
       if (url.pathname === "/admin/checklists" && request.method === "POST") {
         const acessoNegado = await validarAcessoEventoRequisicao(request, env);
         if (acessoNegado) return acessoNegado;
@@ -5411,6 +5724,13 @@ export default {
       }
 
 
+
+      // Rotas GET/HEAD não reconhecidas pela API podem ser arquivos estáticos do painel.
+      // O binding ASSETS entrega index.html na raiz e os demais arquivos de dist.
+      if ((request.method === "GET" || request.method === "HEAD") && env.ASSETS) {
+        const assetResponse = await env.ASSETS.fetch(request);
+        if (assetResponse.status !== 404) return assetResponse;
+      }
 
       return resposta({
 

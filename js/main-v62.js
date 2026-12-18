@@ -328,7 +328,17 @@ async function apiPost(
 
     return j.dados;
   }
-	if (action === "logout") {
+	if (action === "reconciliarAnexos") {
+    const r = await fetch(`${WORKER_API_URL}/admin/attachments/reconcile`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const result = await r.json().catch(() => ({}));
+    if (!r.ok || !result.sucesso) throw Error(result.mensagem || "Não foi possível reconciliar os anexos.");
+    return result.dados;
+  }
+
+  if (action === "logout") {
     const r = await fetch(
       `${WORKER_API_URL}/admin/logout`,
       {
@@ -799,6 +809,9 @@ if (paginaAtiva?.id === "patrocinios") {
       if (paginaAtiva?.id === "checklists") {
         await carregarChecklistsAdmin_();
       }
+      if (paginaAtiva?.id === "anexos") {
+        limparRelatorioReconciliaAnexos_();
+      }
       if (paginaAtiva?.id === "configuracoes" || paginaAtiva?.id === "percursos") {
   await carregarConfiguracoes_();
 }
@@ -929,6 +942,9 @@ const titles = {
   patrocinios:
     ["FINANCEIRO", "Patrocínios"],
 
+  anexos:
+    ["SISTEMA", "Integridade dos anexos"],
+
   checklists:
     ["ORGANIZAÇÃO DO EVENTO", "Checklists"],
 
@@ -1019,6 +1035,10 @@ if (page === "patrocinios") {
 
 if (page === "checklists") {
   carregarChecklistsAdmin_();
+}
+
+if (page === "anexos") {
+  limparRelatorioReconciliaAnexos_();
 }
 
 if (page === "checklists") {
@@ -7024,8 +7044,7 @@ if (areaComprovante) {
     } else {
       areaAnexos.innerHTML = anexosPagamento.map(anexo => {
         const fileId = String(anexo.fileId || "").trim();
-        const urlDrive = String(anexo.url || "").trim() ||
-          (fileId ? `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view` : "");
+        // A visualização é feita exclusivamente pelo endpoint autenticado do Worker.
         const nomeArquivo = esc(anexo.nome || "Comprovante");
         const descricao = esc(anexo.descricao || "Comprovante de pagamento");
         const parcelaLabel = `Parcela ${anexo.parcela}`;
@@ -9910,7 +9929,7 @@ function renderizarPatrocinios_() {
       <td>${esc(p.formaPagamento || "-")}</td>
       <td><strong>${moeda(p.valor)}</strong></td>
       <td>${esc(p.observacoes || "-")}</td>
-      <td>${p.proofFileId ? `<button type="button" class="action" data-sponsor-file="${esc(p.proofFileId)}" data-sponsor-event="${esc(EVENTO_ATUAL)}">🧾 VER</button>` : "—"}</td>
+      <td>${(() => { const files = [...(p.anexos || []).map(a => ({fileId:a.fileId,nome:a.nome})), ...(p.proofFileId ? [{fileId:p.proofFileId,nome:p.proofFileName||"Comprovante antigo"}] : [])]; return files.length ? files.map((a,i) => `<button type="button" class="action" data-sponsor-file="${esc(a.fileId)}" data-sponsor-event="${esc(EVENTO_ATUAL)}" title="${esc(a.nome)}">🧾 ${i+1}</button>`).join(" ") : "—"; })()}</td>
       <td><div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" class="action" data-sponsor-edit="${esc(p.id)}">EDITAR</button>
         <button type="button" class="action danger" data-sponsor-delete="${esc(p.id)}">EXCLUIR</button>
@@ -9931,16 +9950,17 @@ async function carregarPatrocinios_() {
     notificar("error", "ERRO AO CARREGAR PATROCÍNIOS", e.message || "Tente novamente.");
   }
 }
-document.getElementById("sponsorshipProof")?.addEventListener("change", () => {
-  const input = document.getElementById("sponsorshipProof");
-  const file = input?.files?.[0];
+const sponsorshipProofInput = document.getElementById("sponsorshipProof");
+if (sponsorshipProofInput) sponsorshipProofInput.multiple = true;
+sponsorshipProofInput?.addEventListener("change", () => {
+  const files = Array.from(sponsorshipProofInput.files || []);
   const status = document.getElementById("sponsorshipProofStatus");
   if (!status) return;
-  if (!file) { status.textContent = "Nenhum arquivo selecionado."; return; }
-  const sizeMb = file.size / (1024 * 1024);
-  if (sizeMb > 5) { input.value = ""; status.textContent = "Arquivo acima do limite de 5 MB."; notificar("warning", "ARQUIVO MUITO GRANDE", "O comprovante deve ter até 5 MB."); return; }
-  if (!["application/pdf", "image/jpeg", "image/png"].includes(file.type)) { input.value = ""; status.textContent = "Formato não permitido."; notificar("warning", "FORMATO INVÁLIDO", "Envie um arquivo PDF, JPG ou PNG."); return; }
-  status.textContent = `${file.name} · ${sizeMb.toFixed(2).replace(".", ",")} MB`;
+  for (const file of files) {
+    if (file.size > 5 * 1024 * 1024) { sponsorshipProofInput.value = ""; status.textContent = "Há arquivo acima do limite de 5 MB."; notificar("warning", "ARQUIVO MUITO GRANDE", "Cada anexo deve ter até 5 MB."); return; }
+    if (!["application/pdf", "image/jpeg", "image/png"].includes(file.type)) { sponsorshipProofInput.value = ""; status.textContent = "Formato não permitido."; notificar("warning", "FORMATO INVÁLIDO", "Envie arquivos PDF, JPG ou PNG."); return; }
+  }
+  status.textContent = files.length ? `${files.length} arquivo(s) selecionado(s).` : "Nenhum arquivo selecionado.";
 });
 
 document.getElementById("newSponsorshipBtn")?.addEventListener("click", () => {
@@ -9973,19 +9993,20 @@ document.getElementById("saveSponsorship")?.addEventListener("click", async () =
   const btn = document.getElementById("saveSponsorship");
   try {
     if (btn) { btn.disabled = true; btn.textContent = "SALVANDO..."; }
-    let comprovante = null;
-    if (arquivoComprovante) {
-      const arquivoBase64 = await bytesToBase64(arquivoComprovante);
-      comprovante = await apiPost("uploadAnexoPatrocinio", {
-        token: session.token, evento: EVENTO_ATUAL, nome: arquivoComprovante.name,
-        mimeType: arquivoComprovante.type, arquivoBase64
+    const cadastro = await apiPost(PATROCINIO_EDITANDO ? "editarPatrocinio" : "criarPatrocinio", {
+      token: session.token, evento: EVENTO_ATUAL, id: PATROCINIO_EDITANDO,
+      patrocinador, valor, dataRecebimento, formaPagamento, observacoes
+    });
+    const recebimentoId = PATROCINIO_EDITANDO || cadastro?.id || cadastro?.dados?.id;
+    if (!recebimentoId) throw new Error("O recebimento foi salvo, mas o sistema não retornou seu identificador para vincular os anexos.");
+    const arquivosSelecionados = Array.from(document.getElementById("sponsorshipProof")?.files || []);
+    for (const arquivo of arquivosSelecionados) {
+      const arquivoBase64 = await bytesToBase64(arquivo);
+      await apiPost("uploadAnexoPatrocinio", {
+        token: session.token, evento: EVENTO_ATUAL, recebimentoId,
+        nome: arquivo.name, mimeType: arquivo.type, arquivoBase64
       });
     }
-    await apiPost(PATROCINIO_EDITANDO ? "editarPatrocinio" : "criarPatrocinio", {
-      token: session.token, evento: EVENTO_ATUAL, id: PATROCINIO_EDITANDO,
-      patrocinador, valor, dataRecebimento, formaPagamento, observacoes,
-      proofFileId: comprovante?.fileId || "", proofFileName: comprovante?.nome || "", proofUrl: comprovante?.url || ""
-    });
     fecharModalPatrocinio_();
     await carregarPatrocinios_();
     notificar("success", "RECEBIMENTO SALVO", "O patrocínio foi registrado no evento selecionado.");
@@ -10009,7 +10030,8 @@ document.getElementById("sponsorshipTableBody")?.addEventListener("click", async
     document.getElementById("sponsorshipMethod").value = p.formaPagamento || "";
     document.getElementById("sponsorshipNotes").value = p.observacoes || "";
     document.getElementById("sponsorshipProof").value = "";
-    document.getElementById("sponsorshipProofStatus").textContent = p.proofUrl ? `Comprovante atual: ${p.proofFileName || "arquivo anexado"}. Envie outro arquivo para substituir.` : "Nenhum comprovante anexado. O envio é opcional.";
+    const totalAnexos = (p.anexos || []).length + (p.proofFileId ? 1 : 0);
+    document.getElementById("sponsorshipProofStatus").textContent = totalAnexos ? `${totalAnexos} anexo(s) já vinculado(s). Você pode adicionar mais arquivos.` : "Nenhum comprovante anexado. O envio é opcional.";
     document.getElementById("sponsorshipModalTitle").textContent = "Editar recebimento";
     document.getElementById("saveSponsorship").textContent = "SALVAR ALTERAÇÕES";
     abrirModalPatrocinio_();
@@ -10295,4 +10317,86 @@ document.getElementById("sponsorshipTableBody")?.addEventListener("click",event=
 });
 document.addEventListener("keydown",event=>{
   if(event.key==="Escape") fecharModalComprovantePatrocinio_();
+});
+
+
+/* RECONCILIAÇÃO SOMENTE LEITURA DOS ANEXOS */
+const RECONCILIACAO_STATUS_LABELS_ = {
+  OK: "Correspondente",
+  D1_LINK_WITHOUT_DRIVE_FILE: "Vínculo D1 sem arquivo no Drive",
+  DRIVE_FILE_WITHOUT_D1_LINK: "Arquivo no Drive sem vínculo D1",
+  DUPLICATE_LINK: "Vínculo duplicado no D1",
+  DUPLICATE_DRIVE_FILE: "Arquivo duplicado no Drive",
+  WRONG_FOLDER: "Pasta/registro divergente",
+  INVALID_REFERENCE: "Referência inválida"
+};
+
+function limparRelatorioReconciliaAnexos_() {
+  const result = document.getElementById("attachmentReconciliationResult");
+  const status = document.getElementById("attachmentReconciliationStatus");
+  if (result) result.replaceChildren();
+  if (status) status.textContent = "Nenhuma verificação executada nesta sessão para o evento selecionado.";
+}
+
+function renderizarRelatorioReconciliaAnexos_(report) {
+  const result = document.getElementById("attachmentReconciliationResult");
+  const status = document.getElementById("attachmentReconciliationStatus");
+  if (!result || !status) return;
+  const summary = report?.summary || {};
+  const items = Array.isArray(report?.items) ? report.items : [];
+  const anomalies = Array.isArray(report?.driveAnomalies) ? report.driveAnomalies : [];
+  const statuses = Object.keys(RECONCILIACAO_STATUS_LABELS_);
+  const divergencias = items.filter(item => item.status !== "OK").length;
+  status.textContent = `Relatório de ${report.eventId || EVENTO_ATUAL} gerado em ${new Date(report.generatedAt || Date.now()).toLocaleString("pt-BR")}. ${items.length} item(ns) comparado(s); ${divergencias} divergência(s).`;
+  const cards = statuses.filter(key => Number(summary[key] || 0) > 0).map(key =>
+    `<div class="panel" style="padding:12px;min-width:170px;flex:1"><small style="color:var(--muted)">${escUser(RECONCILIACAO_STATUS_LABELS_[key])}</small><strong style="display:block;font-size:22px;margin-top:5px">${Number(summary[key] || 0)}</strong></div>`
+  ).join("");
+  const missing = Array.isArray(report.missingEmptyModules) && report.missingEmptyModules.length
+    ? `<p style="color:var(--muted)">Módulos sem pasta, considerados vazios porque não há vínculos D1: ${report.missingEmptyModules.map(escUser).join(", ")}.</p>`
+    : "";
+  const anomalyHtml = anomalies.length
+    ? `<h3>Anomalias estruturais no Drive (${anomalies.length})</h3><ul>${anomalies.slice(0,200).map(item => `<li>${escUser(item.status || item.code || item.type || "Anomalia")} — ${escUser(item.path || item.folder || item.details || "")}</li>`).join("")}</ul>${anomalies.length > 200 ? "<p>Exibindo as primeiras 200 anomalias.</p>" : ""}`
+    : "<p>Nenhuma anomalia estrutural informada pelo inventário do Drive.</p>";
+  const rows = items.slice(0,500).map(item => `<tr>
+    <td>${escUser(RECONCILIACAO_STATUS_LABELS_[item.status] || item.status || "—")}</td>
+    <td>${escUser(item.module || "—")}</td><td>${escUser(item.recordId || "—")}</td>
+    <td>${escUser(item.fileName || "—")}</td><td><code>${escUser(item.fileId || "—")}</code></td>
+    <td>${escUser(item.details || "")}</td>
+  </tr>`).join("");
+  result.innerHTML = `
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin:16px 0">${cards || '<p>Nenhum vínculo ou arquivo encontrado para comparar.</p>'}</div>
+    ${missing}<h3>Divergências e correspondências</h3>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Status</th><th>Módulo</th><th>Registro</th><th>Arquivo</th><th>File ID</th><th>Detalhes</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="6" class="table-empty">Nenhum item encontrado.</td></tr>'}</tbody></table></div>
+    ${items.length > 500 ? `<p>Exibindo 500 de ${items.length} itens para preservar o desempenho da tela.</p>` : ""}
+    <section style="margin-top:20px">${anomalyHtml}</section>
+    <p style="margin-top:18px;font-weight:800">Modo somente leitura confirmado. Nenhum reparo, movimentação ou exclusão foi executado.</p>`;
+}
+
+document.getElementById("runAttachmentReconciliation")?.addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const session = getSession();
+  if (!session?.token) return notificar("warning", "SESSÃO EXPIRADA", "Faça login novamente.");
+  if (!EVENTO_ATUAL) return notificar("warning", "SELECIONE UM EVENTO", "Escolha o evento que deseja verificar.");
+  if (!confirm(`Executar a conferência somente leitura dos anexos do evento ${EVENTO_ATUAL}? Nenhum arquivo será alterado.`)) return;
+  const status = document.getElementById("attachmentReconciliationStatus");
+  const result = document.getElementById("attachmentReconciliationResult");
+  button.disabled = true;
+  button.textContent = "VERIFICANDO...";
+  if (status) status.textContent = `Consultando D1 e Google Drive para ${EVENTO_ATUAL}. Aguarde...`;
+  if (result) result.replaceChildren();
+  try {
+    const report = await apiPost("reconciliarAnexos", {token:session.token,evento:EVENTO_ATUAL});
+    if (report?.readOnly !== true || report?.repairPerformed !== false) {
+      throw new Error("O servidor não confirmou o modo somente leitura. O relatório foi recusado.");
+    }
+    renderizarRelatorioReconciliaAnexos_(report);
+  } catch (error) {
+    if (status) status.textContent = error.message || "Não foi possível concluir a verificação.";
+    notificar("error", "FALHA NA RECONCILIAÇÃO", error.message || "Verifique a configuração e tente novamente.");
+    if (/sessão inválida|expirada/i.test(error.message || "")) { clearSession(); showLogin(); }
+  } finally {
+    button.disabled = false;
+    button.textContent = "EXECUTAR VERIFICAÇÃO";
+  }
 });

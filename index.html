@@ -35,6 +35,7 @@
 	<button class="nav" data-page="despesas">↘ <span>Despesas</span></button>
     <button class="nav" data-page="patrocinios">★ <span>Patrocínios</span></button>
     <button class="nav" data-page="checklists">☑ <span>Checklists</span></button>
+    <button class="nav" data-page="anexos">▤ <span>Integridade dos anexos</span></button>
     <button class="nav" data-page="percursos">⌁ <span>Percursos</span></button>
     <button class="nav" data-page="configuracoes">⚙ <span>Configurações</span></button>
     <button class="nav" data-page="eventos">▣ <span>Eventos</span></button>
@@ -1876,6 +1877,21 @@
       <tbody id="checklistsRows"><tr><td colspan="6" class="table-empty">Selecione um evento para carregar os checklists.</td></tr></tbody>
     </table>
   </article>
+</section>
+
+<section class="page" id="anexos">
+  <div class="section-head">
+    <div><span>SISTEMA</span><h2>Integridade dos anexos</h2>
+      <p>Compara os vínculos registrados no D1 com os arquivos ativos encontrados nas pastas do Google Drive do evento selecionado.</p>
+    </div>
+    <button class="primary small" type="button" id="runAttachmentReconciliation">EXECUTAR VERIFICAÇÃO</button>
+  </div>
+  <article class="panel" style="padding:18px;margin-bottom:16px">
+    <strong>Verificação somente leitura</strong>
+    <p style="margin:8px 0 0;color:var(--muted)">Esta rotina não cria, move, renomeia, compartilha, exclui ou corrige arquivos. Ela apenas consulta os registros do D1 e enumera os arquivos ativos no Drive.</p>
+    <p id="attachmentReconciliationStatus" role="status" aria-live="polite" style="margin:14px 0 0">Nenhuma verificação executada nesta sessão para o evento selecionado.</p>
+  </article>
+  <div id="attachmentReconciliationResult"></div>
 </section>
 
 <section class="page" id="eventos">

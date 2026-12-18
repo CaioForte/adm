@@ -86,14 +86,7 @@ function criarDespesa_(
       .toUpperCase();
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   /* =====================================================
@@ -266,14 +259,7 @@ function listarDespesas_(
       .toUpperCase();
 
 
-  if (
-    eventoAtual !== "MTB2026" &&
-    eventoAtual !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(eventoAtual)) throw new Error("Evento inválido.");
 
 
   const ultimaLinha =
@@ -424,14 +410,7 @@ function editarDespesa_(
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   /* =====================================================
@@ -647,14 +626,7 @@ function excluirDespesa_(
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   /* =====================================================
@@ -790,33 +762,19 @@ function uploadAnexoDespesa_(body, sessaoValidadaPeloWorker) {
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   if (!base64) {
-    throw new Error(
-      "Arquivo não informado."
-    );
+    throw new Error("Arquivo não informado.");
   }
-
-
-  /* LIMITE APROXIMADO DE 5 MB */
-
-  if (
-    base64.length >
-    7 * 1024 * 1024
-  ) {
-    throw new Error(
-      "Arquivo muito grande. O limite é de 5 MB."
-    );
+  if (!["application/pdf","image/jpeg","image/png","image/webp"].includes(mimeType.toLowerCase())) {
+    throw new Error("Formato não permitido. Envie PDF, JPG, PNG ou WEBP.");
   }
+  if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
+  const bytes = Utilities.base64Decode(base64);
+  validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
 
 
   /* =====================================================
@@ -905,33 +863,9 @@ function uploadAnexoDespesa_(body, sessaoValidadaPeloWorker) {
 
   try {
 
-    const root =
-      DriveApp.getFolderById(
-        DRIVE_ROOT_FOLDER_ID
-      );
-
-
-    const folderName =
-      "DESPESA-" +
-      String(numero)
-        .padStart(
-          3,
-          "0"
-        );
-
-
-    const folders =
-      root.getFoldersByName(
-        folderName
-      );
-
-
-    const folder =
-      folders.hasNext()
-        ? folders.next()
-        : root.createFolder(
-            folderName
-          );
+    const folder = obterPastaEventoModuloRegistro_(
+      evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), true
+    );
 
 
     const nomeLimpo =
@@ -973,12 +907,6 @@ const nomeFinal =
       extensao;
 
 
-    const bytes =
-      Utilities.base64Decode(
-        base64
-      );
-
-
     const blob =
       Utilities.newBlob(
         bytes,
@@ -987,10 +915,7 @@ const nomeFinal =
       );
 
 
-    const file =
-      folder.createFile(
-        blob
-      );
+    const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
 
 
     return {
@@ -1061,14 +986,7 @@ function listarAnexosDespesa_(
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   /* =====================================================
@@ -1149,42 +1067,10 @@ function listarAnexosDespesa_(
      LOCALIZA A PASTA
      ===================================================== */
 
-  const root =
-    DriveApp.getFolderById(
-      DRIVE_ROOT_FOLDER_ID
-    );
-
-
-  const folderName =
-    "DESPESA-" +
-    String(numero)
-      .padStart(
-        3,
-        "0"
-      );
-
-
-  const folders =
-    root.getFoldersByName(
-      folderName
-    );
-
-
-  /*
-   * Despesa pode existir sem anexos.
-   */
-
-  if (!folders.hasNext()) {
-
-    return {
-      anexos: []
-    };
-
-  }
-
-
-  const folder =
-    folders.next();
+  const folder = obterPastaEventoModuloRegistro_(
+    evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false
+  );
+  if (!folder) return { anexos: [] };
 
 
   const files =
@@ -1261,14 +1147,7 @@ function visualizarAnexoDespesa_(
   }
 
 
-  if (
-    evento !== "MTB2026" &&
-    evento !== "TRAIL2026"
-  ) {
-    throw new Error(
-      "Evento inválido."
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido.");
 
 
   if (!fileId) {
@@ -1353,33 +1232,10 @@ function visualizarAnexoDespesa_(
      LOCALIZA A PASTA DA DESPESA
      ===================================================== */
 
-  const root =
-    DriveApp.getFolderById(
-      DRIVE_ROOT_FOLDER_ID
-    );
-
-
-  const folderName =
-    "DESPESA-" +
-    String(numero)
-      .padStart(3, "0");
-
-
-  const folders =
-    root.getFoldersByName(
-      folderName
-    );
-
-
-  if (!folders.hasNext()) {
-    throw new Error(
-      "Pasta da despesa não encontrada."
-    );
-  }
-
-
-  const folder =
-    folders.next();
+  const folder = obterPastaEventoModuloRegistro_(
+    evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false
+  );
+  if (!folder) throw new Error("Pasta da despesa não encontrada.");
 
 
   /* =====================================================
@@ -2034,6 +1890,17 @@ function pagarDespesa_(token, dados) {
 /* =====================================================
    UPLOAD DE COMPROVANTE DE PATROCÍNIO
    ===================================================== */
+function obterPastaFilhaChecklistUnica_(pastaPai, nome, criar) {
+  if (!pastaPai) throw new Error("Pasta principal do checklist não encontrada.");
+  const pastas = pastaPai.getFoldersByName(nome);
+  if (!pastas.hasNext()) return criar ? pastaPai.createFolder(nome) : null;
+  const pasta = pastas.next();
+  if (pastas.hasNext()) {
+    throw new Error("Há pastas duplicadas com o nome \"" + nome + "\" dentro do checklist. Corrija a duplicidade antes de continuar.");
+  }
+  return pasta;
+}
+
 function uploadAnexoChecklist_(body) {
   const evento = String(body.eventId || "").trim().toUpperCase();
   const checklistId = Number(body.checklistId || 0);
@@ -2046,38 +1913,164 @@ function uploadAnexoChecklist_(body) {
   if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) throw new Error("Formato não permitido. Envie PDF, JPG ou PNG.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
   const bytes = Utilities.base64Decode(base64);
-  if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O anexo deve ter no máximo 5 MB.");
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const getOrCreateFolder = (parent, folderName) => {
-    const folders = parent.getFoldersByName(folderName);
-    return folders.hasNext() ? folders.next() : parent.createFolder(folderName);
-  };
-  const eventFolder = getOrCreateFolder(root, "CHECKLISTS-" + evento);
-  const checklistFolder = getOrCreateFolder(eventFolder, "CHECKLIST-" + checklistId);
-  const itemFolder = getOrCreateFolder(checklistFolder, "ITEM-" + itemId);
+  validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
+  const checklistFolder = obterPastaEventoModuloRegistro_(
+    evento, "CHECKLIST", "Checklist-" + String(checklistId).padStart(3, "0"), true
+  );
+  const itemFolder = obterPastaFilhaChecklistUnica_(checklistFolder, "Item-" + String(itemId).padStart(3, "0"), true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const nomeFinal = "ANEXO-CHECKLIST-" + checklistId + "-ITEM-" + itemId + "-" + Date.now() + extensao;
   const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
-  const file = itemFolder.createFile(blob);
+  const file = garantirArquivoPrivadoDrive_(itemFolder.createFile(blob));
   return {fileId:file.getId(),nome:file.getName(),mimeType:file.getMimeType(),tamanho:file.getSize()};
 }
 
 function uploadAnexoPatrocinio_(body) {
   const evento = String(body.evento || "").trim().toUpperCase();
+  const recebimentoId = String(body.recebimentoId || "").trim();
+  const numeroRecebimento = Number(body.numeroRecebimento || 0);
   const nomeOriginal = String(body.nome || "comprovante").trim();
   const mimeType = String(body.mimeType || "application/octet-stream").trim().toLowerCase();
   const base64 = String(body.arquivoBase64 || "").trim();
-  if (!evento || evento.length > 100) throw new Error("Evento inválido.");
+  if (!evento || evento.length > 100 || !recebimentoId || !Number.isSafeInteger(numeroRecebimento) || numeroRecebimento < 1) throw new Error("Evento ou recebimento inválido.");
   if (!base64) throw new Error("Arquivo não informado.");
   if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) throw new Error("Formato não permitido. Envie PDF, JPG ou PNG.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const nomePasta = "PATROCINIOS-" + evento;
-  const pastas = root.getFoldersByName(nomePasta);
-  const pasta = pastas.hasNext() ? pastas.next() : root.createFolder(nomePasta);
+  const bytes = Utilities.base64Decode(base64);
+  validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
+  const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + String(numeroRecebimento).padStart(3, "0"), true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
-  const nomeFinal = "COMPROVANTE-PATROCINIO-" + Date.now() + extensao;
-  const blob = Utilities.newBlob(Utilities.base64Decode(base64), mimeType, nomeFinal);
-  const file = pasta.createFile(blob);
-  return { fileId:file.getId(), nome:file.getName(), mimeType:file.getMimeType(), tamanho:file.getSize(), url:"https://drive.google.com/file/d/" + file.getId() + "/view" };
+  const nomeFinal = "ANEXO-PATROCINIO-" + Date.now() + extensao;
+  const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
+  const file = garantirArquivoPrivadoDrive_(pasta.createFile(blob));
+  return { fileId:file.getId(), nome:file.getName(), mimeType:file.getMimeType(), tamanho:file.getSize() };
 }
+/**
+ * Recupera comprovantes antigos somente dentro da pasta raiz do evento.
+ * Não usa DriveApp.getFileById(fileId) isoladamente: o vínculo no D1
+ * não basta para impedir que um fileId de outro evento seja associado por engano.
+ * A busca recursiva mantém compatibilidade com subpastas legadas do próprio evento.
+ */
+function obterAnexoPatrocinioLegadoWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const fileId = String(body.fileId || "").trim();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !fileId) throw new Error("Evento ou arquivo legado inválido.");
+  const raiz = obterRaizDriveConfigurada_();
+  const pastasEvento = raiz.getFoldersByName(evento);
+  if (!pastasEvento.hasNext()) throw new Error("Pasta do evento não encontrada; o comprovante legado não foi disponibilizado.");
+  const pastaEvento = pastasEvento.next();
+  if (pastasEvento.hasNext()) throw new Error("Há pastas duplicadas para este evento. Corrija a duplicidade antes de consultar anexos.");
+  function localizar(pasta, profundidade) {
+    if (profundidade > 8) throw new Error("A estrutura legada do evento excede a profundidade permitida.");
+    const arquivos = pasta.getFiles();
+    while (arquivos.hasNext()) {
+      const arquivo = arquivos.next();
+      if (arquivo.getId() === fileId && !arquivo.isTrashed()) return arquivo;
+    }
+    const subpastas = pasta.getFolders();
+    while (subpastas.hasNext()) {
+      const encontrado = localizar(subpastas.next(), profundidade + 1);
+      if (encontrado) return encontrado;
+    }
+    return null;
+  }
+  const arquivo = localizar(pastaEvento, 0);
+  if (!arquivo) throw new Error("O comprovante legado não está dentro da pasta deste evento.");
+  const blob = arquivo.getBlob();
+  const bytes = blob.getBytes();
+  return {
+    nome: arquivo.getName(),
+    mimeType: blob.getContentType() || arquivo.getMimeType() || "application/octet-stream",
+    tamanho: bytes.length,
+    base64: Utilities.base64Encode(bytes)
+  };
+}
+
+function obterAnexoPatrocinioWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const recebimentoId = String(body.recebimentoId || "").trim();
+  const numeroRecebimento = Number(body.numeroRecebimento || 0);
+  const fileId = String(body.fileId || "").trim();
+  if (!evento || !recebimentoId || !Number.isSafeInteger(numeroRecebimento) || numeroRecebimento < 1 || !fileId) throw new Error("Evento, recebimento e arquivo são obrigatórios.");
+  const pasta = obterPastaEventoModuloRegistro_(evento, "PATROCINIOS", "Patrocínio-" + String(numeroRecebimento).padStart(3, "0"), false);
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo não pertence ao recebimento informado.");
+  const blob = arquivo.getBlob();
+  const bytes = blob.getBytes();
+  return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
+}
+
+
+function obterAnexoChecklistWorker_(body) {
+  const evento = String(body.eventId || "").trim().toUpperCase();
+  const checklistId = Number(body.checklistId || 0);
+  const itemId = Number(body.itemId || 0);
+  const fileId = String(body.fileId || "").trim();
+  if (!evento || !Number.isSafeInteger(checklistId) || checklistId < 1 || !Number.isSafeInteger(itemId) || itemId < 1 || !fileId) throw new Error("Vínculo do anexo de checklist inválido.");
+  const pastaChecklist = obterPastaEventoModuloRegistro_(evento, "CHECKLIST", "Checklist-" + String(checklistId).padStart(3, "0"), false);
+  if (!pastaChecklist) throw new Error("Pasta do checklist não encontrada.");
+  const pastaItem = obterPastaFilhaChecklistUnica_(pastaChecklist, "Item-" + String(itemId).padStart(3, "0"), false);
+  if (!pastaItem) throw new Error("Pasta do item não encontrada.");
+  const arquivo = obterArquivoDaPastaRegistro_(pastaItem, fileId);
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo não pertence ao item do checklist informado.");
+  const blob = arquivo.getBlob(), bytes = blob.getBytes();
+  return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
+}
+
+function verificarAnexoDespesaWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const numero = Number(body.numero || 0);
+  const fileId = String(body.fileId || "").trim();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !Number.isSafeInteger(numero) || numero < 1 || !fileId) {
+    throw new Error("Vínculo do anexo da despesa inválido.");
+  }
+  const pasta = obterPastaEventoModuloRegistro_(evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false);
+  if (!pasta) return { valid: false };
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo || arquivo.isTrashed()) return { valid: false };
+  return {
+    valid: true,
+    nome: arquivo.getName(),
+    mimeType: arquivo.getMimeType() || "application/octet-stream",
+    tamanho: arquivo.getSize()
+  };
+}
+
+function obterAnexoDespesaWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const numero = Number(body.numero || 0);
+  const fileId = String(body.fileId || "").trim();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !Number.isSafeInteger(numero) || numero < 1 || !fileId) throw new Error("Vínculo do anexo da despesa inválido.");
+  const pasta = obterPastaEventoModuloRegistro_(evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false);
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo não pertence à despesa informada.");
+  const blob = arquivo.getBlob(), bytes = blob.getBytes();
+  return {nome:arquivo.getName(),mimeType:blob.getContentType()||arquivo.getMimeType()||"application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
+}
+
+/* =====================================================
+   VERIFICAR ANEXOS ANTES DE EXCLUIR DESPESA
+   Não remove arquivos. Apenas informa se a pasta contém
+   documentos para que o Worker bloqueie a exclusão.
+   ===================================================== */
+function verificarAnexosDespesaWorker_(body) {
+  const evento = String(body.evento || "").trim().toUpperCase();
+  const numero = Number(body.numero || 0);
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !Number.isSafeInteger(numero) || numero < 1) {
+    throw new Error("Evento ou número da despesa inválido.");
+  }
+  const pasta = obterPastaEventoModuloRegistro_(
+    evento, "DESPESAS", "Despesa-" + String(numero).padStart(3, "0"), false
+  );
+  if (!pasta) return { possuiAnexos: false, quantidade: 0 };
+  const arquivos = pasta.getFiles();
+  let quantidade = 0;
+  while (arquivos.hasNext()) {
+    const arquivo = arquivos.next();
+    if (arquivo && !arquivo.isTrashed()) quantidade++;
+  }
+  return { possuiAnexos: quantidade > 0, quantidade };
+}
+

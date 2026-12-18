@@ -14,7 +14,7 @@
  * - Configurações
  * - Upload para Google Drive
  * - Nome: CPF - Nome.extensão
- * - Pasta: INSCRICAO-001, INSCRICAO-002...
+ * - Pasta: EVENTO/Inscrições/Inscrição-001, Inscrição-002...
  * - Arquivos privados no Drive
  * - Visualização do arquivo pelo Web App
  *******************************************************/
@@ -48,10 +48,56 @@ const CONFIG = {
    ===================================================== */
 
 /*
- * ID EXATO DA PASTA RAIZ DO GOOGLE DRIVE
+ * A raiz do Drive e o ambiente são configurados nas Propriedades
+ * do Script. Não manter IDs de pastas no código-fonte.
+ *
+ * PRODUCAO:
+ *   APP_ENV=PRODUCAO
+ *   DRIVE_ROOT_FOLDER_ID=<ID da raiz atual de produção>
+ *
+ * QA:
+ *   APP_ENV=QA
+ *   DRIVE_ROOT_FOLDER_ID=<ID exclusivo da pasta ITMR-QA-ANEXOS>
  */
-const DRIVE_ROOT_FOLDER_ID =
-  '1kNz8ytaoiq3pny_Spok7p4-ZCp6DMWDg';
+function obterRaizDriveConfigurada_() {
+  const propriedades = PropertiesService.getScriptProperties();
+  const ambiente = String(propriedades.getProperty("APP_ENV") || "").trim().toUpperCase();
+  const raizId = String(propriedades.getProperty("DRIVE_ROOT_FOLDER_ID") || "").trim();
+
+  if (ambiente !== "PRODUCAO" && ambiente !== "QA") {
+    throw new Error("Ambiente do Apps Script não configurado. Defina APP_ENV como PRODUCAO ou QA.");
+  }
+  if (!raizId) {
+    throw new Error("Raiz do Google Drive não configurada em DRIVE_ROOT_FOLDER_ID.");
+  }
+
+  const raiz = DriveApp.getFolderById(raizId);
+  const nomeRaiz = String(raiz.getName() || "").trim();
+  if (ambiente === "QA" && nomeRaiz !== "ITMR-QA-ANEXOS") {
+    throw new Error("O ambiente QA só pode utilizar a pasta raiz ITMR-QA-ANEXOS.");
+  }
+  if (ambiente === "PRODUCAO" && nomeRaiz === "ITMR-QA-ANEXOS") {
+    throw new Error("O ambiente PRODUCAO não pode utilizar a pasta raiz exclusiva de QA.");
+  }
+  return raiz;
+}
+
+/*
+ * Pré-validação manual e somente leitura.
+ * Pode ser executada pelo editor do Apps Script antes da publicação.
+ * Não cria pastas, arquivos, propriedades ou altera dados do Drive.
+ */
+function validarConfiguracaoDrive_() {
+  const raiz = obterRaizDriveConfigurada_();
+  const propriedades = PropertiesService.getScriptProperties();
+  return {
+    valido: true,
+    ambiente: String(propriedades.getProperty("APP_ENV") || "").trim().toUpperCase(),
+    raizConfigurada: true,
+    nomeRaiz: raiz.getName(),
+    mensagem: "Configuração do Google Drive validada. Nenhum arquivo ou pasta foi alterado."
+  };
+}
 
 
 /* =====================================================
@@ -422,7 +468,7 @@ function listarLotes_(token, evento) {
 
   evento =
     String(
-      evento || 'MTB2026'
+      evento || ''
     )
       .trim()
       .toUpperCase();
@@ -2586,17 +2632,12 @@ function doGet(e) {
      * Visualização privada do arquivo.
      */
 
-    if (
-      action === 'arquivo'
-    ) {
-
-      return visualizarArquivoDrive_(
-        params.token,
-        params.fileId,
-        params.inscricaoId,
-        params.modo,
-        params.callback,
-        params.evento
+    if (action === 'arquivo') {
+      // Downloads de anexos devem passar pelo Worker, que valida a sessão
+      // e o acesso do administrador ao evento. O endpoint legado aceitava
+      // token na URL e não aplicava a autorização por evento do D1.
+      return paginaArquivoErro_(
+        'A visualização direta foi desativada. Acesse o anexo pelo painel administrativo.'
       );
     }
 
@@ -3145,6 +3186,12 @@ case "uploadAnexoPatrocinioWorker": {
   return resposta_(true, uploadAnexoPatrocinio_(body));
 }
 
+case "getSponsorshipAttachmentWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, obterAnexoPatrocinioWorker_(body));
+}
+
 case "uploadChecklistAttachmentWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
@@ -3154,12 +3201,7 @@ case "uploadChecklistAttachmentWorker": {
 case "getChecklistAttachmentWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
-  const fileId = String(body.fileId || "").trim();
-  if (!fileId) throw new Error("Arquivo não informado.");
-  const file = DriveApp.getFileById(fileId);
-  const blob = file.getBlob();
-  const bytes = blob.getBytes();
-  return resposta_(true, {nome:file.getName(),mimeType:blob.getContentType() || file.getMimeType() || "application/octet-stream",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)});
+  return resposta_(true, obterAnexoChecklistWorker_(body));
 }
 
 case "uploadAnexoDespesaWorker": {
@@ -3168,26 +3210,40 @@ case "uploadAnexoDespesaWorker": {
   return resposta_(true, uploadAnexoDespesa_(body, true));
 }
 
-case "getExpenseFileWorker": {
+case "checkExpenseAttachmentsWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
-  const fileId = String(body.fileId || "").trim();
-  if (!fileId) throw new Error("Arquivo não informado.");
-  const file = DriveApp.getFileById(fileId);
-  const blob = file.getBlob();
-  const bytes = blob.getBytes();
-  return resposta_(true, {
-    nome: file.getName(),
-    mimeType: blob.getContentType() || file.getMimeType() || "application/octet-stream",
-    tamanho: bytes.length,
-    base64: Utilities.base64Encode(bytes)
-  });
+  return resposta_(true, verificarAnexosDespesaWorker_(body));
+}
+
+case "getExpensePaymentAttachmentWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, obterAnexoDespesaWorker_(body));
+}
+
+case "checkExpenseAttachmentWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, verificarAnexoDespesaWorker_(body));
+}
+
+case "getLegacySponsorshipAttachmentWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, obterAnexoPatrocinioLegadoWorker_(body));
 }
 
 case "uploadRouteGpxWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
   return resposta_(true, uploadRouteGpxWorker_(body));
+}
+
+case "reconcileAttachmentInventoryWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, reconciliarInventarioAnexosWorker_(body));
 }
 
 case "getRouteGpxWorker": {
@@ -4594,12 +4650,7 @@ const evento =
     .trim()
     .toUpperCase();
 
-if (
-  evento !== 'MTB2026' &&
-  evento !== 'TRAIL2026'
-) {
-  throw new Error('Evento inválido.');
-}
+if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error('Evento inválido.');
   if (!nome) throw new Error('Informe o nome do atleta.');
   if (!cpf) throw new Error('Informe o CPF do atleta.');
 
@@ -5005,12 +5056,7 @@ function editarInscricao_(body) {
     .trim()
     .toUpperCase();
 
-if (
-  evento !== 'MTB2026' &&
-  evento !== 'TRAIL2026'
-) {
-  throw new Error('Evento inválido.');
-}
+if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error('Evento inválido.');
 
   if (!nome) throw new Error('Informe o nome do atleta.');
   if (!cpf) throw new Error('Informe o CPF do atleta.');
@@ -5105,6 +5151,44 @@ function validarInscricao_(token, id) {
 }
 
 
+
+/* =====================================================
+   GOOGLE DRIVE - ESTRUTURA PADRONIZADA POR EVENTO
+   Estrutura: EVENTO/MODULO/REGISTRO
+   ===================================================== */
+function obterPastaEventoModuloRegistro_(evento, modulo, registro, criar) {
+  const eventoSeguro = String(evento || "").trim().toUpperCase();
+  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínio", PERCURSO:"Percurso", CHECKLIST:"Checklist" };
+  const moduloSeguro = String(modulo || "").trim().toUpperCase();
+  const registroSeguro = String(registro || "").trim();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para armazenamento do anexo.");
+  if (!modulosPermitidos[moduloSeguro]) throw new Error("Módulo inválido para armazenamento do anexo.");
+  if (!registroSeguro || registroSeguro.length > 150 || /[\\/]/.test(registroSeguro)) throw new Error("Identificador do registro inválido.");
+  const raiz = obterRaizDriveConfigurada_();
+  function pasta(parent, nome, criarPasta) {
+    const existentes = parent.getFoldersByName(nome);
+    if (existentes.hasNext()) {
+      const encontrada = existentes.next();
+      if (existentes.hasNext()) {
+        throw new Error("Há pastas duplicadas com o nome \"" + nome + "\" neste nível do Google Drive. Corrija a duplicidade antes de continuar.");
+      }
+      return encontrada;
+    }
+    return criarPasta ? parent.createFolder(nome) : null;
+  }
+  const pastaEvento = pasta(raiz, eventoSeguro, criar);
+  if (!pastaEvento) return null;
+  const pastaModulo = pasta(pastaEvento, modulosPermitidos[moduloSeguro], criar);
+  if (!pastaModulo) return null;
+  return pasta(pastaModulo, registroSeguro, criar);
+}
+function obterArquivoDaPastaRegistro_(pasta, fileId) {
+  if (!pasta || !fileId) return null;
+  const arquivos = pasta.getFiles();
+  while (arquivos.hasNext()) { const arquivo = arquivos.next(); if (arquivo.getId() === String(fileId)) return arquivo; }
+  return null;
+}
+
 /* =====================================================
    GOOGLE DRIVE - UPLOAD
    ===================================================== */
@@ -5117,25 +5201,42 @@ function validarInscricao_(token, id) {
  * da inscrição. Não exigimos CPF no nome: documentos legados podem ter
  * nomenclaturas diferentes.
  */
-function obterPastaInscricaoWorker_(numero, criar) {
-  const numeroSeguro = String(numero || "").trim();
-  if (!numeroSeguro) throw new Error("Número da inscrição não informado.");
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const folderName = "INSCRICAO-" + numeroSeguro.padStart(3, "0");
-  const folders = root.getFoldersByName(folderName);
-  if (folders.hasNext()) return folders.next();
-  if (criar) return root.createFolder(folderName);
-  return null;
+/**
+ * Aplica a política de compartilhamento privado antes de vincular/entregar
+ * qualquer anexo. Em caso de falha, não silencia o erro e registra o ID
+ * para recuperação manual; o arquivo nunca é apagado automaticamente.
+ */
+function garantirArquivoPrivadoDrive_(arquivo) {
+  if (!arquivo) throw new Error("Arquivo do Google Drive não foi criado.");
+  try {
+    arquivo.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
+  } catch (erro) {
+    const fileId = arquivo.getId();
+    Logger.log("FALHA AO REFORÇAR PRIVACIDADE NO DRIVE. Arquivo preservado para conferência: " + fileId + ". Erro: " + (erro && erro.message ? erro.message : erro));
+    throw new Error("Não foi possível aplicar a política de acesso privado ao anexo. O arquivo foi preservado para conferência administrativa. ID: " + fileId);
+  }
+  return arquivo;
+}
+
+function obterPastaInscricaoWorker_(evento, numero, criar) {
+  // Inscrições de dupla podem chegar como 197-1 / 197-2, mas os anexos
+  // dos dois atletas ficam na pasta única da inscrição-base (Inscrição-197).
+  const numeroInformado = String(numero || "").trim();
+  if (!/^\\d+(?:-[12])?$/.test(numeroInformado)) throw new Error("Número da inscrição inválido.");
+  const numeroSeguro = numeroInformado.split("-")[0];
+  return obterPastaEventoModuloRegistro_(evento, "INSCRICOES", "Inscrição-" + numeroSeguro.padStart(3, "0"), criar);
 }
 
 function listarAnexosInscricaoWorker_(body) {
   const numero = String(body.numero || "").trim();
-  const folder = obterPastaInscricaoWorker_(numero, false);
+  const folder = obterPastaInscricaoWorker_(body.evento, numero, false);
   if (!folder) return { arquivos: [] };
   const files = folder.getFiles();
   const arquivos = [];
   while (files.hasNext()) {
     const file = files.next();
+    // Não ressuscitar no D1 arquivos que foram enviados à lixeira no Drive.
+    if (file.isTrashed()) continue;
     arquivos.push({
       fileId: file.getId(),
       nome: file.getName(),
@@ -5150,7 +5251,7 @@ function obterAnexoInscricaoWorker_(body) {
   const numero = String(body.numero || "").trim();
   const fileId = String(body.fileId || "").trim();
   if (!fileId) throw new Error("Arquivo não informado.");
-  const folder = obterPastaInscricaoWorker_(numero, false);
+  const folder = obterPastaInscricaoWorker_(body.evento, numero, false);
   if (!folder) throw new Error("Pasta da inscrição não encontrada.");
   const files = folder.getFiles();
   let arquivo = null;
@@ -5172,21 +5273,10 @@ function obterAnexoInscricaoWorker_(body) {
   };
 }
 
-function obterPastaPercursosWorker_(evento, criar) {
-  const eventoSeguro = String(evento || "").trim().toUpperCase();
-  if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para o arquivo GPX.");
-
-  const raiz = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const pastasPercursos = raiz.getFoldersByName("PERCURSOS");
-  const pastaPercursos = pastasPercursos.hasNext()
-    ? pastasPercursos.next()
-    : (criar ? raiz.createFolder("PERCURSOS") : null);
-  if (!pastaPercursos) return null;
-
-  const pastasEvento = pastaPercursos.getFoldersByName(eventoSeguro);
-  return pastasEvento.hasNext()
-    ? pastasEvento.next()
-    : (criar ? pastaPercursos.createFolder(eventoSeguro) : null);
+function obterPastaPercursosWorker_(evento, routeId, criar) {
+  const idSeguro = String(routeId || "").trim();
+  if (!idSeguro || idSeguro.length > 150 || /[\\/]/.test(idSeguro)) throw new Error("Identificador do percurso inválido.");
+  return obterPastaEventoModuloRegistro_(evento, "PERCURSO", "Percurso-" + sanitizarNomeArquivo_(idSeguro), criar);
 }
 
 function uploadRouteGpxWorker_(body) {
@@ -5208,12 +5298,16 @@ function uploadRouteGpxWorker_(body) {
     throw new Error("Não foi possível decodificar o arquivo GPX enviado.");
   }
   if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("O arquivo GPX deve ter no máximo 5 MB.");
+  const xml = Utilities.newBlob(bytes).getDataAsString("UTF-8");
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml) || !/<(?:[\w.-]+:)?gpx\b/i.test(xml) || !/<\/(?:[\w.-]+:)?gpx\s*>/i.test(xml)) {
+    throw new Error("O conteúdo enviado não é um GPX/XML válido.");
+  }
 
-  const pasta = obterPastaPercursosWorker_(evento, true);
+  const pasta = obterPastaPercursosWorker_(evento, routeId, true);
   const nomeSeguro = sanitizarNomeArquivo_(nomeOriginal).replace(/\.gpx$/i, "") + ".gpx";
   const nomeFinal = sanitizarNomeArquivo_(routeId) + " - " + nomeSeguro;
   const blob = Utilities.newBlob(bytes, "application/gpx+xml", nomeFinal);
-  const arquivo = pasta.createFile(blob);
+  const arquivo = garantirArquivoPrivadoDrive_(pasta.createFile(blob));
   return {
     fileId: arquivo.getId(),
     nome: arquivo.getName(),
@@ -5224,9 +5318,12 @@ function uploadRouteGpxWorker_(body) {
 
 function obterRouteGpxWorker_(body) {
   const fileId = String(body.fileId || "").trim();
-  if (!fileId) throw new Error("Identificador do arquivo GPX não informado.");
-  const arquivo = DriveApp.getFileById(fileId);
-  if (arquivo.isTrashed()) throw new Error("O arquivo GPX não está mais disponível no Google Drive.");
+  const evento = String(body.eventId || "").trim().toUpperCase();
+  const routeId = String(body.routeId || "").trim();
+  if (!fileId || !evento || !routeId) throw new Error("Evento, percurso e arquivo GPX são obrigatórios.");
+  const pasta = obterPastaPercursosWorker_(evento, routeId, false);
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo GPX não pertence ao percurso informado.");
   if (!/\.gpx$/i.test(arquivo.getName())) throw new Error("O arquivo solicitado não possui extensão GPX.");
 
   const blob = arquivo.getBlob();
@@ -5241,10 +5338,14 @@ function obterRouteGpxWorker_(body) {
 
 function excluirRouteGpxWorker_(body) {
   const fileId = String(body.fileId || "").trim();
-  if (!fileId) throw new Error("Identificador do arquivo GPX não informado.");
-  const arquivo = DriveApp.getFileById(fileId);
-  arquivo.setTrashed(true);
-  return { excluido: true, fileId };
+  const evento = String(body.eventId || "").trim().toUpperCase();
+  const routeId = String(body.routeId || "").trim();
+  if (!fileId || !evento || !routeId) throw new Error("Evento, percurso e arquivo GPX são obrigatórios.");
+  const pasta = obterPastaPercursosWorker_(evento, routeId, false);
+  const arquivo = obterArquivoDaPastaRegistro_(pasta, fileId);
+  if (!arquivo || arquivo.isTrashed()) throw new Error("O arquivo GPX não pertence ao percurso informado.");
+  // A remoção do vínculo é permitida, mas a exclusão física no Drive está desativada.
+  return { preservado: true, fileId, mensagem: "Arquivo preservado no Google Drive." };
 }
 
 function uploadAnexoInscricaoViaWorker_(body) {
@@ -5255,18 +5356,19 @@ function uploadAnexoInscricaoViaWorker_(body) {
   const mimeType = String(body.mimeType || "application/octet-stream").trim();
   const base64 = String(body.arquivoBase64 || "").trim();
   const tipo = String(body.tipoDocumento || "DOCUMENTO").trim().toUpperCase();
-  if (!["MTB2026", "TRAIL2026"].includes(evento) || !numero || !base64) throw new Error("Dados do documento da inscrição inválidos.");
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !numero || !base64) throw new Error("Dados do documento da inscrição inválidos.");
+  if (!["application/pdf","image/jpeg","image/png","image/webp"].includes(mimeType.toLowerCase())) throw new Error("Formato não permitido. Envie PDF, JPG, PNG ou WEBP.");
   if (base64.length > 7 * 1024 * 1024) throw new Error("Arquivo muito grande. O limite é de 5 MB.");
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const folderName = "INSCRICAO-" + String(numero).padStart(3, "0");
-  const folders = root.getFoldersByName(folderName);
-  const folder = folders.hasNext() ? folders.next() : root.createFolder(folderName);
+  const bytes = Utilities.base64Decode(base64);
+  validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
+  const folder = obterPastaInscricaoWorker_(evento, numero, true);
   const extensao = obterExtensao_(nomeOriginal, mimeType);
   const cpf = String(body.cpf || "").replace(/\D/g, "");
   const atleta = sanitizarNomeArquivo_(body.nomeAtleta || "Atleta");
   const nomeFinal = tipo + " - " + cpf + " - " + atleta + " - " + Date.now() + extensao;
-  const blob = Utilities.newBlob(Utilities.base64Decode(base64), mimeType, nomeFinal);
-  const file = folder.createFile(blob);
+  const blob = Utilities.newBlob(bytes, mimeType, nomeFinal);
+  const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
   return { numero, evento, nome:file.getName(), fileId:file.getId(), mimeType:file.getMimeType(), tamanho:file.getSize(), tipoDocumento:tipo };
 }
 
@@ -5333,17 +5435,20 @@ function uploadArquivo_(
     base64.length >
     7 * 1024 * 1024
   ) {
-
-    throw new Error(
-      'Arquivo muito grande. O limite é de 5 MB.'
-    );
+    throw new Error('Arquivo muito grande. O limite é de 5 MB.');
   }
+  if (!["application/pdf","image/jpeg","image/png","image/webp"].includes(mimeType.toLowerCase())) {
+    throw new Error("Formato não permitido. Envie PDF, JPG, PNG ou WEBP.");
+  }
+  const bytes = Utilities.base64Decode(base64);
+  validarAssinaturaArquivo_(bytes,mimeType);
+  validarExtensaoMimeArquivo_(nomeOriginal,mimeType);
 
-
-  const inscricao =
-    obterInscricaoPorId_(
-      id
-    );
+  const evento = String(body.evento || "").trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) {
+    throw new Error("Evento inválido ou não informado.");
+  }
+  const inscricao = obterInscricaoPorId_(id, evento);
 
 
   if (!inscricao) {
@@ -5355,33 +5460,9 @@ function uploadArquivo_(
 
   try {
 
-    const root =
-      DriveApp.getFolderById(
-        DRIVE_ROOT_FOLDER_ID
-      );
-
-
-    const folderName =
-      'INSCRICAO-' +
-      String(id)
-        .padStart(
-          3,
-          '0'
-        );
-
-
-    const folders =
-      root.getFoldersByName(
-        folderName
-      );
-
-
-    const folder =
-      folders.hasNext()
-        ? folders.next()
-        : root.createFolder(
-            folderName
-          );
+    const folder = obterPastaEventoModuloRegistro_(
+      evento, "INSCRICOES", "Inscrição-" + String(id).padStart(3, "0"), true
+    );
 
 
     const extensao =
@@ -5415,12 +5496,6 @@ function uploadArquivo_(
       extensao;
 
 
-    const bytes =
-      Utilities.base64Decode(
-        base64
-      );
-
-
     const blob =
       Utilities.newBlob(
         bytes,
@@ -5435,29 +5510,14 @@ function uploadArquivo_(
      * Não usar setSharing().
      */
 
-    const file =
-      folder.createFile(
-        blob
-      );
+    const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
 
-    /*
-     * O comprovante precisa abrir sem pedir login
-     * na conta Google do administrador.
-     *
-     * Acesso: qualquer pessoa com o link pode visualizar.
-     */
-    file.setSharing(
-      DriveApp.Access.ANYONE_WITH_LINK,
-      DriveApp.Permission.VIEW
-    );
+    // O arquivo permanece privado. A visualização é feita pela rota
+    // autenticada do Apps Script, que valida sessão, evento e inscrição.
 
     const fileId =
       file.getId();
 
-
-    const url =
-      'https://drive.google.com/uc?export=download&id=' +
-      encodeURIComponent(fileId);
 
 
     return {
@@ -5477,9 +5537,6 @@ function uploadArquivo_(
 
         fileId:
           fileId,
-
-        url:
-          url,
 
         mimeType:
           file.getMimeType(),
@@ -5510,43 +5567,12 @@ function listarArquivosDrive_(
   evento
 ) {
 
-  if (
-    !DRIVE_ROOT_FOLDER_ID
-  ) {
-    return [];
-  }
-
-
   try {
 
-    const root =
-      DriveApp.getFolderById(
-        DRIVE_ROOT_FOLDER_ID
-      );
-
-
-    const folderName =
-      'INSCRICAO-' +
-      String(id)
-        .padStart(
-          3,
-          '0'
-        );
-
-
-    const folders =
-      root.getFoldersByName(
-        folderName
-      );
-
-
-    if (!folders.hasNext()) {
-      return [];
-    }
-
-
-    const folder =
-      folders.next();
+    const folder = obterPastaEventoModuloRegistro_(
+      evento, "INSCRICOES", "Inscrição-" + String(id).padStart(3, "0"), false
+    );
+    if (!folder) return [];
 
 
     const files =
@@ -5572,24 +5598,12 @@ function listarArquivosDrive_(
        * Mantemos o arquivo PRIVADO e entregamos ao admin
        * somente pela rota autenticada do Web App.
        */
-      try {
-        file.setSharing(
-          DriveApp.Access.PRIVATE,
-          DriveApp.Permission.VIEW
-        );
-      } catch (sharingError) {
-        console.log(
-          'Não foi possível reforçar a privacidade do arquivo ' +
-          fileId +
-          ': ' +
-          sharingError.message
-        );
-      }
+      // Listagem não altera permissões de arquivos existentes. A privacidade
+      // de anexos legados depende da revisão manual da raiz e das pastas herdadas.
 
-      const url =
-        token
-          ? gerarUrlArquivo_(token, fileId, id, evento)
-          : '';
+      // Não gerar URLs do Web App com token de sessão na query string.
+      // O painel atual lista e entrega esses arquivos pelo proxy autenticado do Worker.
+      const url = '';
 
 
       result.push({
@@ -5618,12 +5632,18 @@ function listarArquivosDrive_(
   } catch (err) {
 
     console.log(
-      'Erro ao listar arquivos: ' +
+      'Erro ao listar arquivos da inscrição ' +
+      String(id || '') +
+      ' no evento ' +
+      String(evento || '') +
+      ': ' +
       err.message
     );
 
-
-    return [];
+    throw new Error(
+      'Não foi possível listar os anexos da inscrição. Verifique a configuração e o acesso ao Google Drive. Detalhes: ' +
+      err.message
+    );
   }
 }
 
@@ -5738,37 +5758,10 @@ function visualizarArquivoDrive_(
      * 3. Localiza a pasta correta.
      */
 
-    const root =
-      DriveApp.getFolderById(
-        DRIVE_ROOT_FOLDER_ID
-      );
-
-
-    const folderName =
-      'INSCRICAO-' +
-      String(inscricaoId)
-        .padStart(
-          3,
-          '0'
-        );
-
-
-    const folders =
-      root.getFoldersByName(
-        folderName
-      );
-
-
-    if (!folders.hasNext()) {
-
-      return paginaArquivoErro_(
-        'Pasta da inscrição não encontrada.'
-      );
-    }
-
-
-    const folder =
-      folders.next();
+    const folder = obterPastaEventoModuloRegistro_(
+      evento, "INSCRICOES", "Inscrição-" + String(inscricaoId).padStart(3, "0"), false
+    );
+    if (!folder) return paginaArquivoErro_('Pasta da inscrição não encontrada.');
 
 
     /*
@@ -6715,6 +6708,40 @@ function alterarConfiguracao_(
    EXTENSÃO
    ===================================================== */
 
+function validarExtensaoMimeArquivo_(nome, mimeType) {
+  const match = String(nome || "").trim().match(/\.([a-z0-9]+)$/i);
+  if (!match) return true;
+  const extensao = match[1].toLowerCase();
+  const permitidas = {
+    "application/pdf":["pdf"],
+    "image/jpeg":["jpg","jpeg"],
+    "image/png":["png"],
+    "image/webp":["webp"]
+  };
+  const mime = String(mimeType || "").trim().toLowerCase();
+  if (!permitidas[mime] || permitidas[mime].indexOf(extensao) === -1) {
+    throw new Error("A extensão do arquivo não corresponde ao tipo de conteúdo informado.");
+  }
+  return true;
+}
+
+function validarAssinaturaArquivo_(bytes, mimeType) {
+  const mime = String(mimeType || "").trim().toLowerCase();
+  if (!Array.isArray(bytes) || !bytes.length || bytes.length > 5 * 1024 * 1024) {
+    throw new Error("O arquivo deve ter até 5 MB e não pode estar vazio.");
+  }
+  const byteUnsigned = (valor) => ((Number(valor) % 256) + 256) % 256;
+  const comeca = (assinatura) => assinatura.every((valor,index)=>byteUnsigned(bytes[index])===valor);
+  const assinaturaValida =
+    mime === "application/pdf" ? comeca([0x25,0x50,0x44,0x46,0x2D]) :
+    mime === "image/jpeg" ? comeca([0xFF,0xD8,0xFF]) :
+    mime === "image/png" ? comeca([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]) :
+    mime === "image/webp" ? comeca([0x52,0x49,0x46,0x46]) && String.fromCharCode.apply(null,bytes.slice(8,12).map(byteUnsigned)) === "WEBP" :
+    false;
+  if (!assinaturaValida) throw new Error("O conteúdo do arquivo não corresponde ao formato informado.");
+  return true;
+}
+
 function obterExtensao_(
   nome,
   mimeType
@@ -7193,7 +7220,7 @@ function obterRotuloDocumentoCategoria_(codigo) {
 }
 
 
-function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosObrigatorios, documentosRecebidos) {
+function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosObrigatorios, documentosRecebidos, evento) {
 
   const obrigatorios = normalizarDocumentosCategoria_(documentosObrigatorios);
 
@@ -7251,10 +7278,9 @@ function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosOb
     };
   });
 
-  const root = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
-  const folderName = 'INSCRICAO-' + String(numeroInscricao).padStart(3, '0');
-  const folders = root.getFoldersByName(folderName);
-  const folder = folders.hasNext() ? folders.next() : root.createFolder(folderName);
+  const folder = obterPastaEventoModuloRegistro_(
+    evento, "INSCRICOES", "Inscrição-" + String(numeroInscricao).padStart(3, "0"), true
+  );
   const criados = [];
 
   try {
@@ -7264,15 +7290,13 @@ function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosOb
       const cpf = String(atleta.cpf || '').replace(/\D/g, '');
       const nomeFinal = doc.rotulo + ' - ' + cpf + ' - ' + nomeAtleta + extensao;
       const bytes = Utilities.base64Decode(doc.base64);
+      validarAssinaturaArquivo_(bytes,doc.mimeType);
+      validarExtensaoMimeArquivo_(doc.nomeOriginal,doc.mimeType);
       const blob = Utilities.newBlob(bytes, doc.mimeType, nomeFinal);
       const file = folder.createFile(blob);
-
-      // Nunca tornar documento do atleta público.
-      try {
-        file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
-      } catch (e) {}
-
+      // Registrar antes de aplicar a política: em falha, o helper registra o ID.
       criados.push(file);
+      garantirArquivoPrivadoDrive_(file);
     });
 
     return criados.map(function(file) {
@@ -7285,10 +7309,15 @@ function validarESalvarDocumentosPublicos_(numeroInscricao, atleta, documentosOb
     });
 
   } catch (erro) {
-    criados.forEach(function(file) {
-      try { file.setTrashed(true); } catch (e) {}
-    });
-    throw erro;
+    // Preserva arquivos já enviados: falha parcial não deve apagar documentos do Drive.
+    if (criados.length) {
+      Logger.log("UPLOAD PARCIAL DE INSCRIÇÃO. Arquivos preservados no Drive: " +
+        criados.map(function(file) { return file.getId(); }).join(", "));
+    }
+    throw new Error(
+      (erro && erro.message ? erro.message : "Não foi possível concluir o envio dos documentos.") +
+      (criados.length ? " Os arquivos enviados antes da falha foram preservados no Google Drive e precisam de conferência administrativa." : "")
+    );
   }
 }
 
@@ -7341,15 +7370,7 @@ function cadastrarInscricaoPublica_(body) {
       .toUpperCase();
 
 
-  if (
-    evento !== 'MTB2026' &&
-    evento !== 'TRAIL2026'
-  ) {
-
-    throw new Error(
-      'Evento inválido.'
-    );
-  }
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error('Evento inválido.');
 
 
   /* =================================================
@@ -7616,26 +7637,10 @@ function cadastrarInscricaoPublica_(body) {
   let maiorNumero = 0;
 
 
-  for (
-    let i = 1;
-    i < dados.length;
-    i++
-  ) {
-
-    const numero =
-      Number(
-        dados[i][0]
-      );
-
-
-    if (
-      isFinite(numero) &&
-      numero > maiorNumero
-    ) {
-
-      maiorNumero =
-        numero;
-    }
+  for (let i = 1; i < dados.length; i++) {
+    const eventoLinha = String(dados[i][22] || "MTB2026").trim().toUpperCase();
+    const numero = Number(dados[i][0]);
+    if (eventoLinha === evento && isFinite(numero) && numero > maiorNumero) maiorNumero = numero;
   }
 
 
@@ -7660,7 +7665,8 @@ function cadastrarInscricaoPublica_(body) {
         cpf: cpfNumeros
       },
       documentosObrigatoriosCategoria,
-      documentosRecebidos
+      documentosRecebidos,
+      evento
     );
 
 
@@ -7688,12 +7694,13 @@ function cadastrarInscricaoPublica_(body) {
         evento
       );
   } catch (erroCheckout) {
-    documentosSalvos.forEach(function(doc) {
-      try {
-        DriveApp.getFileById(doc.id).setTrashed(true);
-      } catch (e) {}
-    });
-    throw erroCheckout;
+    // Não descarta documentos quando o checkout falha; preserva para conferência.
+    Logger.log("CHECKOUT NÃO CRIADO. Documentos de inscrição preservados no Drive: " +
+      documentosSalvos.map(function(doc) { return doc.id; }).join(", "));
+    throw new Error(
+      (erroCheckout && erroCheckout.message ? erroCheckout.message : "Não foi possível criar o checkout.") +
+      " Os documentos enviados foram preservados no Google Drive e precisam de conferência administrativa."
+    );
   }
 
 
@@ -7707,15 +7714,11 @@ function cadastrarInscricaoPublica_(body) {
 
 
   if (!checkoutUrl) {
-
-    documentosSalvos.forEach(function(doc) {
-      try {
-        DriveApp.getFileById(doc.id).setTrashed(true);
-      } catch (e) {}
-    });
-
+    // Preserva os documentos mesmo sem URL de checkout.
+    Logger.log("CHECKOUT SEM URL. Documentos de inscrição preservados no Drive: " +
+      documentosSalvos.map(function(doc) { return doc.id; }).join(", "));
     throw new Error(
-      'A InfinitePay não retornou uma URL de pagamento válida.'
+      'A InfinitePay não retornou uma URL de pagamento válida. Os documentos enviados foram preservados no Google Drive e precisam de conferência administrativa.'
     );
   }
 
@@ -8904,3 +8907,117 @@ function salvarConfiguracaoSiteArquivo_(token, dados) {
     repositorio: repo
   };
 }
+
+
+/**
+ * Inventário de produção do Drive para reconciliação de anexos.
+ * Somente leitura. Exige APP_ENV=PRODUCAO antes de obter qualquer pasta.
+ * Pastas ausentes são marcadas como incompletas; duplicatas/limites geram erro.
+ */
+function reconciliarInventarioAnexosWorker_(body) {
+  const props = PropertiesService.getScriptProperties();
+  const ambiente = String(props.getProperty("APP_ENV") || "").trim().toUpperCase();
+  if (ambiente !== "PRODUCAO") throw new Error("A reconciliação de anexos só pode ser executada no Apps Script de produção.");
+  const evento = String(body.evento || "").trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento)) throw new Error("Evento inválido para inventário.");
+  const raiz = obterRaizDriveConfigurada_();
+  const modulos = {
+    INSCRICOES: "Inscrições",
+    DESPESAS: "Despesas",
+    PATROCINIOS: "Patrocínio",
+    PERCURSO: "Percurso",
+    CHECKLIST: "Checklist"
+  };
+  const MAX_FOLDERS = 3000;
+  const MAX_FILES = 5000;
+  let foldersVisited = 0;
+  let filesVisited = 0;
+  const driveFiles = [];
+  const anomalies = [];
+  const moduleStatus = {};
+
+  function children(parent, name) {
+    const iterator = parent.getFoldersByName(name);
+    if (!iterator.hasNext()) return null;
+    const folder = iterator.next();
+    if (iterator.hasNext()) throw new Error("Pastas duplicadas: " + name + ". Inventário interrompido.");
+    foldersVisited++;
+    if (foldersVisited > MAX_FOLDERS) throw new Error("Limite de pastas excedido; inventário incompleto.");
+    return folder;
+  }
+  function allFolders(parent) {
+    const iterator = parent.getFolders();
+    const result = [];
+    const names = Object.create(null);
+    while (iterator.hasNext()) {
+      const folder = iterator.next();
+      foldersVisited++;
+      if (foldersVisited > MAX_FOLDERS) throw new Error("Limite de pastas excedido; inventário incompleto.");
+      const name = String(folder.getName() || "");
+      if (names[name]) throw new Error("Pastas duplicadas no mesmo nível: " + name + ". Inventário interrompido.");
+      names[name] = true;
+      result.push(folder);
+    }
+    return result;
+  }
+  function appendFiles(folder, moduleName, recordId) {
+    const iterator = folder.getFiles();
+    while (iterator.hasNext()) {
+      const file = iterator.next();
+      if (!file || file.isTrashed()) continue;
+      filesVisited++;
+      if (filesVisited > MAX_FILES) throw new Error("Limite de arquivos excedido; inventário incompleto.");
+      driveFiles.push({
+        eventId: evento,
+        module: moduleName,
+        recordId: recordId,
+        fileId: file.getId(),
+        fileName: file.getName()
+      });
+    }
+  }
+
+  const eventoFolder = children(raiz, evento);
+  if (!eventoFolder) {
+    Object.keys(modulos).forEach(key => moduleStatus[key] = { complete:false, reason:"Pasta do evento ausente." });
+    return { eventId:evento, source:"DRIVE_PRODUCAO", readOnly:true, complete:false, modules:moduleStatus, driveFiles:[], anomalies };
+  }
+
+  for (const moduleName of Object.keys(modulos)) {
+    const moduleFolder = children(eventoFolder, modulos[moduleName]);
+    if (!moduleFolder) {
+      moduleStatus[moduleName] = { complete:false, reason:"Pasta do módulo ausente." };
+      continue;
+    }
+    const loose = moduleFolder.getFiles();
+    if (loose.hasNext()) anomalies.push({ module:moduleName, status:"FILES_OUTSIDE_RECORD_FOLDER", details:"Há arquivos diretamente na pasta do módulo." });
+    const records = allFolders(moduleFolder);
+    for (const recordFolder of records) {
+      const recordName = String(recordFolder.getName() || "");
+      if (moduleName !== "CHECKLIST") {
+        appendFiles(recordFolder, moduleName, recordName);
+        continue;
+      }
+      const looseItemFiles = recordFolder.getFiles();
+      if (looseItemFiles.hasNext()) anomalies.push({ module:moduleName, recordId:recordName, status:"FILES_OUTSIDE_ITEM_FOLDER", details:"Há arquivos diretamente na pasta do checklist." });
+      const items = allFolders(recordFolder);
+      for (const itemFolder of items) {
+        appendFiles(itemFolder, moduleName, recordName + "/" + String(itemFolder.getName() || ""));
+      }
+    }
+    moduleStatus[moduleName] = { complete:true, recordsScanned:records.length };
+  }
+
+  const complete = Object.keys(modulos).every(key => moduleStatus[key]?.complete === true);
+  return {
+    eventId:evento,
+    source:"DRIVE_PRODUCAO",
+    readOnly:true,
+    complete,
+    modules:moduleStatus,
+    driveFiles,
+    anomalies,
+    totals:{ foldersVisited, filesVisited }
+  };
+}
+
