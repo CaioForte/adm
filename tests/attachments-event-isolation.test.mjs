@@ -121,3 +121,17 @@ test("Apps Script exige segredo interno nas ações de leitura de anexos", () =>
     assert.match(block, /internalSecret/);
   }
 });
+
+
+test("documentos de inscrição: fileId precisa estar vinculado à inscrição do evento", () => {
+  const handler = asyncFunctionSource(worker, "obterArquivoDocumentoInscricao");
+  assert.match(handler, /validarSessao\(token,\s*env\)/);
+  assert.match(handler, /acessoEventoPermitido\(admin,evento,env\)/);
+  assert.match(handler, /WHERE d\.object_key=\? AND r\.event_id=\?/);
+  assert.match(handler, /getRegistrationFileWorker/);
+  assert.match(handler, /numero:vinculo\.registration_number/);
+  const gas = functionSource(codigo, "obterAnexoInscricaoWorker_");
+  assert.match(gas, /obterPastaInscricaoWorker_\(body\.evento,\s*numero,\s*false\)/);
+  assert.match(gas, /candidato\.getId\(\) === fileId/);
+  assert.match(gas, /O arquivo não pertence à inscrição informada/);
+});
