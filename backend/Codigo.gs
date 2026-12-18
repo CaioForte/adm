@@ -72,8 +72,12 @@ function obterRaizDriveConfigurada_() {
   }
 
   const raiz = DriveApp.getFolderById(raizId);
-  if (ambiente === "QA" && raiz.getName() !== "ITMR-QA-ANEXOS") {
+  const nomeRaiz = String(raiz.getName() || "").trim();
+  if (ambiente === "QA" && nomeRaiz !== "ITMR-QA-ANEXOS") {
     throw new Error("O ambiente QA só pode utilizar a pasta raiz ITMR-QA-ANEXOS.");
+  }
+  if (ambiente === "PRODUCAO" && nomeRaiz === "ITMR-QA-ANEXOS") {
+    throw new Error("O ambiente PRODUCAO não pode utilizar a pasta raiz exclusiva de QA.");
   }
   return raiz;
 }
