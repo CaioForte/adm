@@ -858,7 +858,15 @@ async function obterAnexoChecklist(request, env) {
   const admin = await validarSessao(body.token,env);
   if (!admin) return resposta({sucesso:false,mensagem:"Sessão inválida ou expirada."},401);
   const id = String(body.attachment_id || "");
-  const file = await env.DB.prepare(`SELECT a.*,c.status AS checklist_status FROM checklist_attachments a INNER JOIN checklists c ON c.checklist_id=a.checklist_id WHERE a.attachment_id=? LIMIT 1`).bind(id).first();
+  const file = await env.DB.prepare(`
+    SELECT a.*,c.status AS checklist_status
+    FROM checklist_attachments a
+    INNER JOIN checklists c
+      ON c.checklist_id=a.checklist_id AND c.event_id=a.event_id
+    INNER JOIN checklist_items i
+      ON i.checklist_item_id=a.checklist_item_id AND i.checklist_id=a.checklist_id
+    WHERE a.attachment_id=? LIMIT 1
+  `).bind(id).first();
   if (!file) return resposta({sucesso:false,mensagem:"Anexo não encontrado."},404);
   if (!(await acessoEventoPermitido(admin,file.event_id,env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento."},403);
   const download = body.download === true;
