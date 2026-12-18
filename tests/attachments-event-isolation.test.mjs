@@ -378,3 +378,34 @@ test("Apps Script: falha ao listar anexos de inscrição é propagada, não conv
   assert.match(listar, /throw new Error\(/);
   assert.doesNotMatch(listar, /return \[\]\s*;\s*\}\s*\}$/);
 });
+
+
+test("Apps Script: pré-validação do Drive é somente leitura e retorna o ambiente e a raiz", () => {
+  const resolver = functionSource(codigo, "obterRaizDriveConfigurada_");
+  const preflight = functionSource(codigo, "validarConfiguracaoDrive_");
+  const properties = { APP_ENV: "QA", DRIVE_ROOT_FOLDER_ID: "qa-id" };
+  let folderLookupCount = 0;
+  const context = {
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (key) => properties[key] ?? null
+      })
+    },
+    DriveApp: {
+      getFolderById: (id) => {
+        folderLookupCount++;
+        assert.equal(id, "qa-id");
+        return { getName: () => "ITMR-QA-ANEXOS" };
+      }
+    }
+  };
+  const result = runInNewContext(
+    resolver + ";" + preflight + "; validarConfiguracaoDrive_",
+    context
+  )();
+  assert.equal(result.valido, true);
+  assert.equal(result.ambiente, "QA");
+  assert.equal(result.nomeRaiz, "ITMR-QA-ANEXOS");
+  assert.equal(folderLookupCount, 1);
+  assert.match(result.mensagem, /Nenhum arquivo ou pasta foi alterado/);
+});
