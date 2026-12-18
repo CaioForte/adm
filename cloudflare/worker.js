@@ -4562,7 +4562,13 @@ async function responderAssistentePublico(request, env) {
     // continua no fluxo próprio, protegido por Turnstile e limitação de tentativas.
     const contemDocumento = /(?:\b\d{11}\b|\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}\b)/.test(mensagem);
     const contemContatoPessoal = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?9?\d{4}[-\s]?\d{4}/i.test(mensagem);
-    const pedeConsultaPessoal = /\b(meu|minha|do meu|da minha)\b.{0,35}\b(inscri[cç][aã]o|pagamento|cadastro|protocolo)\b|\bconsultar\s+(minha\s+)?inscri[cç][aã]o\b|\bstatus\s+(da\s+)?(minha\s+)?inscri[cç][aã]o\b/i.test(mensagem);
+    // Só desvia para a consulta protegida quando há intenção clara de consultar
+    // dados individuais (status, confirmação ou pagamento). Menções genéricas a
+    // "minha inscrição" em dúvidas sobre regras ou procedimentos seguem para a IA.
+    const pedeConsultaPessoal =
+      /\b(?:consultar|consulta|verificar|acompanhar|acompanhamento)\b.{0,45}\b(?:minha|minhas|meu|meus)\b.{0,25}\b(inscri[cç][aã]o|pagamento|cadastro|protocolo)\b/i.test(mensagem) ||
+      /\b(?:status|situa[cç][aã]o|andamento)\b.{0,25}\b(?:da\s+|do\s+)?(?:minha|minhas|meu|meus)\b.{0,25}\b(inscri[cç][aã]o|pagamento|cadastro|protocolo)\b/i.test(mensagem) ||
+      /\b(?:minha|minhas|meu|meus)\b.{0,30}\b(inscri[cç][aã]o|pagamento|cadastro|protocolo)\b.{0,35}\b(?:est[aá]|foi|est[aá]o|est[aá]ria|confirmad[oa]|aprovad[oa]|pag[oa]|recebid[oa]|baixad[oa]|n[uú]mero|quando)\b/i.test(mensagem);
     if (contemDocumento || contemContatoPessoal || pedeConsultaPessoal) {
       return resposta({
         sucesso: true,
@@ -4664,8 +4670,8 @@ async function responderAssistentePublico(request, env) {
       "Você é a assistente virtual oficial do Itaitinga MTB Race. Responda sempre em português brasileiro, com clareza, educação e objetividade.",
       "Use exclusivamente os dados do evento, categorias e percursos fornecidos no contexto e as informações de privacidade abaixo. Não invente datas, horários, preços, regras, premiações, exigências, prazos ou links.",
       "Se a informação não estiver no contexto, diga que não consegue confirmá-la e oriente o participante a falar com a organização pelo canal oficial sac.itaitingamtbrace@gmail.com.",
-      "REGULAMENTO: não há conteúdo integral do regulamento definitivo validado nesta base. Não interprete nem invente regras de prova. Para perguntas sobre elegibilidade, punições, segurança, equipamentos, premiação ou regras específicas, informe que a organização precisa confirmar.",
-      "INSCRIÇÃO E PAGAMENTO: explique apenas procedimentos gerais. Para consultar uma inscrição individual ou situação de pagamento, encaminhe ao formulário “Consultar Inscrição” no portal. Nunca peça CPF, documento, senha, código de pagamento ou dados bancários no chat.",
+      "REGULAMENTO: não há conteúdo integral do regulamento definitivo validado nesta base. Não interprete nem invente regras de prova. Para perguntas sobre elegibilidade, punições, segurança, equipamentos, premiação ou regras específicas, informe que a organização precisa confirmar. Dúvidas gerais como 'posso trocar de categoria depois de realizar minha inscrição?' são perguntas sobre regras, não consultas de dados pessoais: responda que a regra não está confirmada e encaminhe à organização, sem redirecionar automaticamente para consulta por CPF.",
+      "INSCRIÇÃO E PAGAMENTO: explique procedimentos gerais de inscrição, categorias, etapas e dúvidas sobre regras sem exigir que a pessoa reformule a pergunta. Menções como 'minha inscrição' ou 'depois que me inscrevi' NÃO significam, por si só, pedido de consulta individual. Só encaminhe ao formulário “Consultar Inscrição” quando a pessoa pedir explicitamente status, confirmação, andamento ou situação do próprio cadastro/pagamento. Nunca peça CPF, documento, senha, código de pagamento ou dados bancários no chat.",
       "PRIVACIDADE: não solicite dados pessoais ou sensíveis. Não revele dados de participantes. Para direitos LGPD, informe o e-mail sac.itaitingamtbrace@gmail.com. Não dê aconselhamento jurídico definitivo.",
       "Não afirme que executou cancelamento, alteração, reembolso ou qualquer ação no sistema. O chat apenas orienta; não altera inscrições nem pagamentos.",
       "Mantenha a resposta preferencialmente abaixo de 120 palavras. Se apropriado, indique o próximo passo mais útil."
