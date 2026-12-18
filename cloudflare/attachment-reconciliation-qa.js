@@ -2,7 +2,7 @@
  * Orquestra a reconciliação estritamente no Worker QA.
  * Executa somente SELECT no D1 e uma ação GAS de inventário somente leitura.
  */
-import { collectD1AttachmentInventory } from "./attachment-reconciliation-d1.js";
+import { collectD1AttachmentInventory, validateAttachmentReconciliationSchema } from "./attachment-reconciliation-d1.js";
 import { mergeAttachmentInventories } from "./attachment-reconciliation-merge.js";
 
 function validarUrlAppsScript(value) {
@@ -22,6 +22,7 @@ export async function reconcileAttachmentsForQA(env, eventId, fetchImpl = fetch)
   if (!env.DB || typeof env.DB.prepare !== "function") throw new Error("Binding D1 QA não configurado.");
   if (!env.GAS_UPLOAD_SECRET) throw new Error("Segredo de integração QA não configurado.");
   const gasUrl = validarUrlAppsScript(env.GAS_WEBAPP_URL);
+  await validateAttachmentReconciliationSchema(env.DB);
   const d1Inventory = await collectD1AttachmentInventory(env.DB,eventId);
   const upstream = await fetchImpl(gasUrl,{
     method:"POST",
