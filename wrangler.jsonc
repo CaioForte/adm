@@ -10,5 +10,9 @@
   "build": {
     "command": "npm run build:assets"
   },
-  "previews": {}
+  "previews": {},
+  "vars": {
+    "APP_ENV": "PRODUCAO",
+    "ATTACHMENT_RECONCILIATION_ENABLED": "false"
+  }
 }
