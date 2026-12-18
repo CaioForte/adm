@@ -336,3 +336,36 @@ test("Apps Script: raiz do Drive é obrigatória por ambiente e QA só aceita a 
   assert.match(codigo, /obterRaizDriveConfigurada_\(\)/);
   assert.match(despesas, /obterRaizDriveConfigurada_\(\)/);
 });
+
+
+test("Apps Script: resolvedor da raiz bloqueia ambiente inválido, raiz ausente e QA apontando para pasta errada", () => {
+  const resolver = functionSource(codigo, "obterRaizDriveConfigurada_");
+  const execute = (properties, folderName = "ITMR-QA-ANEXOS") => {
+    let requestedId = null;
+    const context = {
+      PropertiesService: {
+        getScriptProperties: () => ({
+          getProperty: (key) => properties[key] ?? null
+        })
+      },
+      DriveApp: {
+        getFolderById: (id) => {
+          requestedId = id;
+          return { getName: () => folderName };
+        }
+      }
+    };
+    const fn = runInNewContext("(" + resolver + "; obterRaizDriveConfigurada_)()", context);
+    return { value: fn(), requestedId };
+  };
+
+  assert.throws(() => execute({ APP_ENV: "STAGING", DRIVE_ROOT_FOLDER_ID: "qa-id" }), /Ambiente do Apps Script não configurado/);
+  assert.throws(() => execute({ APP_ENV: "QA" }), /Raiz do Google Drive não configurada/);
+  assert.throws(() => execute({ APP_ENV: "QA", DRIVE_ROOT_FOLDER_ID: "prod-id" }, "RAIZ-PRODUCAO"), /só pode utilizar a pasta raiz ITMR-QA-ANEXOS/);
+  const qa = execute({ APP_ENV: "QA", DRIVE_ROOT_FOLDER_ID: "qa-id" });
+  assert.equal(qa.requestedId, "qa-id");
+  assert.equal(qa.value.getName(), "ITMR-QA-ANEXOS");
+  const production = execute({ APP_ENV: "PRODUCAO", DRIVE_ROOT_FOLDER_ID: "prod-id" }, "RAIZ-PRODUCAO");
+  assert.equal(production.requestedId, "prod-id");
+  assert.equal(production.value.getName(), "RAIZ-PRODUCAO");
+});
