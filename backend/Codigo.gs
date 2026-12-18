@@ -5201,8 +5201,11 @@ function obterArquivoDaPastaRegistro_(pasta, fileId) {
  * nomenclaturas diferentes.
  */
 function obterPastaInscricaoWorker_(evento, numero, criar) {
-  const numeroSeguro = String(numero || "").trim();
-  if (!numeroSeguro) throw new Error("Número da inscrição não informado.");
+  // Inscrições de dupla podem chegar como 197-1 / 197-2, mas os anexos
+  // dos dois atletas ficam na pasta única da inscrição-base (Inscrição-197).
+  const numeroInformado = String(numero || "").trim();
+  if (!/^\\d+(?:-[12])?$/.test(numeroInformado)) throw new Error("Número da inscrição inválido.");
+  const numeroSeguro = numeroInformado.split("-")[0];
   return obterPastaEventoModuloRegistro_(evento, "INSCRICOES", "Inscrição-" + numeroSeguro.padStart(3, "0"), criar);
 }
 
