@@ -4329,7 +4329,6 @@ async function vincularAnexoPagamento(env, body) {
   const fileId=String(body.fileId||"").trim();
   const fileName=String(body.nome||"").trim();
   const description=String(body.descricao||"").trim();
-  const url=String(body.url||"").trim();
   if(!paymentId||!fileId||!fileName||!description) return resposta({sucesso:false,mensagem:"Informe o arquivo e sua descrição."},400);
   try {
     const pagamento=await env.DB.prepare(`SELECT p.id,e.expense_number FROM expense_payments p JOIN expenses e ON e.id=p.expense_id WHERE p.id=? AND e.event_id=?`).bind(paymentId,evento).first();
