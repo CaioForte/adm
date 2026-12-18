@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync("backend/Codigo.gs", "utf8");
-const start = source.indexOf("function reconciliarInventarioAnexosQAWorker_(");
+const start = source.indexOf("function reconciliarInventarioAnexosWorker_(");
 assert.notEqual(start, -1);
 const next = source.indexOf("\nfunction ", start + 1);
 const collector = source.slice(start, next === -1 ? undefined : next);
 
-test("coletor Drive exige QA antes de acessar a raiz configurada", () => {
-  const qa = collector.indexOf('if (ambiente !== "QA")');
+test("coletor Drive exige PRODUCAO antes de acessar a raiz configurada", () => {
+  const production = collector.indexOf('if (ambiente !== "PRODUCAO")');
   const root = collector.indexOf("obterRaizDriveConfigurada_()");
-  assert.ok(qa >= 0 && root > qa);
+  assert.ok(production >= 0 && root > production);
 });
 
 test("coletor Drive só lista estrutura esperada e nunca altera arquivos", () => {
@@ -34,10 +34,10 @@ test("coletor Drive falha fechado em duplicatas e limites de inventário", () =>
 });
 
 test("ação GAS do inventário exige segredo interno", () => {
-  const index = source.indexOf('case "reconcileAttachmentInventoryQAWorker"');
+  const index = source.indexOf('case "reconcileAttachmentInventoryWorker"');
   assert.notEqual(index, -1);
   const dispatch = source.slice(index, index + 500);
   assert.match(dispatch, /CLOUDFLARE_UPLOAD_SECRET/);
   assert.match(dispatch, /internalSecret/);
-  assert.match(dispatch, /reconciliarInventarioAnexosQAWorker_/);
+  assert.match(dispatch, /reconciliarInventarioAnexosWorker_/);
 });
