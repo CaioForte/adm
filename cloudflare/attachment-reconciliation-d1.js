@@ -72,6 +72,39 @@ const READ_ONLY_SQL = Object.freeze({
 });
 
 const MODULES = Object.freeze(["registrations", "expenses", "sponsorships", "routes", "checklist"]);
+const REQUIRED_SCHEMA = Object.freeze({
+  registrations:["id","event_id","registration_number"],
+  registration_documents:["registration_id","object_key","file_name","created_at"],
+  expenses:["id","event_id","expense_number"],
+  expense_payments:["id","expense_id","created_at"],
+  expense_payment_attachments:["payment_id","drive_file_id","file_name","created_at"],
+  sponsorship_receipts:["id","event_id","receipt_number","proof_file_id","proof_file_name"],
+  sponsorship_receipt_attachments:["receipt_id","event_id","drive_file_id","file_name","created_at"],
+  routes:["id","event_id","gpx_object_key","gpx_file_name"],
+  checklist_attachments:["event_id","checklist_id","checklist_item_id","r2_key","file_name"],
+  checklists:["checklist_id","event_id"],
+  checklist_items:["checklist_item_id","checklist_id"]
+});
+
+export function getAttachmentReconciliationSchemaRequirements() {
+  return Object.freeze(Object.fromEntries(Object.entries(REQUIRED_SCHEMA).map(([table,columns]) => [table,Object.freeze(columns.slice())])));
+}
+
+/** Confere tabelas/colunas efetivamente presentes no D1 antes das consultas de inventário. */
+export async function validateAttachmentReconciliationSchema(db) {
+  if (!db || typeof db.prepare !== "function") throw new TypeError("Conexão D1 inválida.");
+  const missing = [];
+  for (const [table,requiredColumns] of Object.entries(REQUIRED_SCHEMA)) {
+    const result = await db.prepare("PRAGMA table_info(" + table + ")").all();
+    if (!result || !Array.isArray(result.results)) throw new Error("Não foi possível validar o schema D1: " + table + ".");
+    const actual = new Set(result.results.map(column => String(column.name || "")));
+    const absent = requiredColumns.filter(column => !actual.has(column));
+    if (absent.length) missing.push(table + " (" + absent.join(", ") + ")");
+  }
+  if (missing.length) throw new Error("Schema D1 incompatível com a reconciliação de anexos: " + missing.join("; "));
+  return Object.freeze({valid:true,readOnly:true,tables:Object.keys(REQUIRED_SCHEMA).length});
+}
+
 
 export function getAttachmentReconciliationQueries() {
   return Object.freeze(Object.fromEntries(MODULES.map(name => [name, READ_ONLY_SQL[name]])));
