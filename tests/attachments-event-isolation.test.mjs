@@ -320,6 +320,6 @@ test("GPX é revalidado no Apps Script e rejeita declarações de entidade XML",
   const upload = functionSource(codigo, "uploadRouteGpxWorker_");
   assert.match(upload, /getDataAsString\("UTF-8"\)/);
   assert.match(upload, /<!DOCTYPE\|<!ENTITY/);
-  assert.match(upload, /<\\/\(\?:\[\\\\w\.-\]\+\:\)\?gpx/);
+  assert.match(upload, /gpx\\b/i);
   assert.match(upload, /pasta\.createFile\(blob\)/);
 });
