@@ -6899,9 +6899,6 @@ if (observacaoPagamento) {
 }
 
 
-const areaComprovante = document.getElementById("detailExpensePaymentReceipt");
-if (areaComprovante) areaComprovante.textContent = "-";
-
     /* =====================================================
      CARREGAR ANEXOS DA DESPESA
      ===================================================== */
@@ -6945,7 +6942,7 @@ if (areaComprovante) areaComprovante.textContent = "-";
     areaAnexos.innerHTML = `<span style="color:#78827c;">Carregando anexos...</span>`;
     try {
       const respostaAnexos = await apiPost("listarAnexosDespesa", {
-        token: getSession()?.token, evento: EVENTO_ATUAL, numero: despesa.numero
+        token: getSession()?.token, evento: EVENTO_ATUAL, numero: Number(despesa.numero || despesa.expense_number || 0)
       });
       const anexosDrive = Array.isArray(respostaAnexos?.anexos) ? respostaAnexos.anexos : [];
       const pagamentosDespesa = Array.isArray(despesa.pagamentos) ? despesa.pagamentos : [];
