@@ -3815,6 +3815,7 @@ async function gerenciarArquivoGpxPercurso(request, env) {
   if(!(await acessoEventoPermitido(admin,evento,env))) return resposta({sucesso:false,mensagem:"Você não possui acesso a este evento."},403);
   const route=await env.DB.prepare("SELECT id,event_id,name,gpx_object_key,gpx_file_name FROM routes WHERE id=? AND event_id=? LIMIT 1").bind(routeId,evento).first();
   if(!route) return resposta({sucesso:false,mensagem:"Percurso não encontrado para o evento selecionado."},404);
+  let arquivoGpxEnviado = null;
   try {
     if(action==="remove"||action==="remover"){
       const oldRef=String(route.gpx_object_key||"");
@@ -3835,6 +3836,7 @@ async function gerenciarArquivoGpxPercurso(request, env) {
     if(/<!DOCTYPE|<!ENTITY/i.test(xml)||!/<(?:[\w.-]+:)?gpx\b/i.test(xml)||!/<\/(?:[\w.-]+:)?gpx\s*>/i.test(xml)) return resposta({sucesso:false,mensagem:"O arquivo não parece ser um GPX/XML válido."},400);
     const uploaded=await chamarGasPercurso(env,{action:"uploadRouteGpxWorker",eventId:evento,routeId,fileName,mimeType:"application/gpx+xml",fileBase64:base64});
     if(!uploaded.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
+    arquivoGpxEnviado = uploaded;
     const oldRef=String(route.gpx_object_key||"");
     await env.DB.prepare("UPDATE routes SET gpx_object_key=?,gpx_file_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND event_id=?").bind("drive:"+uploaded.fileId,String(uploaded.nome||fileName),routeId,evento).run();
     if(oldRef.startsWith("drive:")&&oldRef.slice(6)!==uploaded.fileId){
@@ -3843,8 +3845,17 @@ async function gerenciarArquivoGpxPercurso(request, env) {
     }
     return resposta({sucesso:true,mensagem:"Arquivo GPX enviado com sucesso.",dados:{routeId,nomeArquivo:uploaded.nome||fileName}});
   }catch(error){
-    console.error("ERRO AO GERENCIAR GPX DO PERCURSO:",error?.message||String(error));
-    return resposta({sucesso:false,mensagem:error?.message||"Não foi possível salvar o arquivo GPX."},502);
+    console.error("ERRO AO GERENCIAR GPX DO PERCURSO:",{
+      erro:error?.message||String(error),
+      arquivoDrivePreservado:arquivoGpxEnviado ? {evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||fileName} : null
+    });
+    return resposta({
+      sucesso:false,
+      mensagem:arquivoGpxEnviado
+        ? "O GPX foi enviado ao Google Drive, mas não foi possível atualizar o vínculo no banco. O arquivo foi preservado; encaminhe o ID para regularização administrativa."
+        : (error?.message||"Não foi possível salvar o arquivo GPX."),
+      dados:arquivoGpxEnviado ? {arquivoPreservado:true,evento,routeId,fileId:arquivoGpxEnviado.fileId,nome:arquivoGpxEnviado.nome||fileName} : undefined
+    },502);
   }
 }
 
