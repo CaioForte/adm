@@ -103,3 +103,10 @@ As respostas administrativas de despesas e patrocínios não expõem mais os cam
 - O endpoint legado `uploadArquivo` do Apps Script também aplica a validação binária de MIME e tamanho, exige evento informado e não usa mais MTB2026 como fallback.
 - Quando o nome enviado contém extensão, o Apps Script também confere se ela é compatível com o MIME e a assinatura binária. Arquivos sem extensão recebem a extensão determinada pelo tipo validado.
 - Documentos obrigatórios enviados no cadastro público também são revalidados no Apps Script antes da criação dos arquivos no Drive, além da validação já feita pelo Worker. Isso cobre os documentos de cada atleta em inscrições individuais e em dupla.
+
+
+## Recuperação de uploads com resposta perdida
+
+A auditoria adicional reforçou os handlers de upload do Worker para não tratar timeout, resposta inválida ou retorno de erro do Apps Script como prova de que nenhum arquivo foi criado. Quando o identificador do arquivo não chega ao Worker, a resposta agora identifica o resultado como indeterminado, inclui o evento e o registro/pasta, e orienta conferir a pasta antes de reenviar. Quando o identificador já foi recebido e o vínculo D1 falha, o identificador conhecido continua sendo retornado para regularização manual.
+
+O rastreamento foi aplicado aos fluxos de inscrição pública, conclusão de cadastro do Atleta 2, documentos administrativos, despesas, patrocínios, checklist e GPX. Não foi criado retry automático nem mecanismo de idempotência; a recuperação continua manual até que uma chave de requisição persistida no Worker e no Apps Script seja implementada e validada em QA.
