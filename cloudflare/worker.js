@@ -4607,10 +4607,10 @@ async function responderAssistentePublico(request, env) {
     // Pedidos de nova inscrição recebem o atalho direto para a seção do formulário.
     // Não confundir com dúvidas sobre inscrições já realizadas.
     const pedeNovaInscricao =
-      /\\b(?:quero|gostaria\\s+de|desejo|preciso)\\b.{0,35}\\b(?:me\\s+)?(?:inscrever|inscri[cç][aã]o)\\b/i.test(mensagem) ||
-      /\\b(?:realizar|fazer|começar|iniciar)\\b.{0,25}\\b(?:uma\\s+)?(?:nova\\s+)?inscri[cç][aã]o\\b/i.test(mensagem) ||
-      /\\b(?:link|formul[aá]rio)\\b.{0,30}\\b(?:de\\s+)?inscri[cç][aã]o\\b/i.test(mensagem) ||
-      /\\b(?:inscrever[- ]me|nova\\s+inscri[cç][aã]o)\\b/i.test(mensagem);
+      /\b(?:quero|gostaria\s+de|desejo|preciso)\b.{0,35}\b(?:me\s+)?(?:inscrever|inscri[cç][aã]o)\b/i.test(mensagem) ||
+      /\b(?:quero\s+)?(?:fazer|realizar|começar|iniciar)\b.{0,35}\b(?:(?:uma|minha)\s+)?(?:nova\s+)?inscri[cç][aã]o\b/i.test(mensagem) ||
+      /\b(?:link|formul[aá]rio)\b.{0,30}\b(?:de\s+)?inscri[cç][aã]o\b/i.test(mensagem) ||
+      /\b(?:inscrever[- ]me|nova\s+inscri[cç][aã]o)\b/i.test(mensagem);
     if (pedeNovaInscricao) {
       return resposta({
         sucesso: true,
