@@ -132,6 +132,9 @@ test("documentos de inscrição: fileId precisa estar vinculado à inscrição d
   assert.match(handler, /WHERE d\.object_key=\? AND r\.event_id=\?/);
   assert.match(handler, /getRegistrationFileWorker/);
   assert.match(handler, /numero:vinculo\.registration_number/);
+  const pastaGas = functionSource(codigo, "obterPastaInscricaoWorker_");
+  assert.match(pastaGas, /numeroInformado\.split\("-"\)\[0\]/);
+  assert.match(pastaGas, /Inscrição-" \+ numeroSeguro\.padStart\(3, "0"\)/);
   const gas = functionSource(codigo, "obterAnexoInscricaoWorker_");
   assert.match(gas, /obterPastaInscricaoWorker_\(body\.evento,\s*numero,\s*false\)/);
   assert.match(gas, /candidato\.getId\(\) === fileId/);
