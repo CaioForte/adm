@@ -288,3 +288,20 @@ test("upload legado do painel também valida MIME, tamanho e assinatura antes de
   assert.match(legacy, /image\/webp/);
   assert.doesNotMatch(legacy, /evento \|\| ['"]MTB2026['"]/);
 });
+
+
+test("Apps Script rejeita extensão incompatível com o MIME validado", () => {
+  const validate = runInNewContext("(" + functionSource(codigo, "validarExtensaoMimeArquivo_") + ")");
+  assert.equal(validate("comprovante.PDF","application/pdf"),true);
+  assert.equal(validate("foto.jpeg","image/jpeg"),true);
+  assert.equal(validate("imagem.webp","image/webp"),true);
+  assert.equal(validate("arquivo-sem-extensao","application/pdf"),true);
+  assert.throws(() => validate("arquivo.exe","application/pdf"));
+  assert.throws(() => validate("imagem.png","image/jpeg"));
+  for (const name of ["uploadAnexoInscricaoViaWorker_","uploadArquivo_"]) {
+    assert.match(functionSource(codigo,name),/validarExtensaoMimeArquivo_\(nomeOriginal,mimeType\)/);
+  }
+  for (const name of ["uploadAnexoDespesa_","uploadAnexoPatrocinio_","uploadAnexoChecklist_"]) {
+    assert.match(functionSource(despesas,name),/validarExtensaoMimeArquivo_\(nomeOriginal,mimeType\)/);
+  }
+});
