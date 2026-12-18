@@ -1960,7 +1960,7 @@ function obterAnexoPatrocinioLegadoWorker_(body) {
   const evento = String(body.evento || "").trim().toUpperCase();
   const fileId = String(body.fileId || "").trim();
   if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !fileId) throw new Error("Evento ou arquivo legado inválido.");
-  const raiz = DriveApp.getFolderById(DRIVE_ROOT_FOLDER_ID);
+  const raiz = obterRaizDriveConfigurada_();
   const pastasEvento = raiz.getFoldersByName(evento);
   if (!pastasEvento.hasNext()) throw new Error("Pasta do evento não encontrada; o comprovante legado não foi disponibilizado.");
   const pastaEvento = pastasEvento.next();
