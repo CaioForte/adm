@@ -9910,7 +9910,7 @@ function renderizarPatrocinios_() {
       <td>${esc(p.formaPagamento || "-")}</td>
       <td><strong>${moeda(p.valor)}</strong></td>
       <td>${esc(p.observacoes || "-")}</td>
-      <td>${p.proofFileId ? `<button type="button" class="action" data-sponsor-file="${esc(p.proofFileId)}" data-sponsor-event="${esc(EVENTO_ATUAL)}">🧾 VER</button>` : "—"}</td>
+      <td>${(() => { const files = [...(p.anexos || []).map(a => ({fileId:a.fileId,nome:a.nome})), ...(p.proofFileId ? [{fileId:p.proofFileId,nome:p.proofFileName||"Comprovante antigo"}] : [])]; return files.length ? files.map((a,i) => `<button type="button" class="action" data-sponsor-file="${esc(a.fileId)}" data-sponsor-event="${esc(EVENTO_ATUAL)}" title="${esc(a.nome)}">🧾 ${i+1}</button>`).join(" ") : "—"; })()}</td>
       <td><div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" class="action" data-sponsor-edit="${esc(p.id)}">EDITAR</button>
         <button type="button" class="action danger" data-sponsor-delete="${esc(p.id)}">EXCLUIR</button>
@@ -10011,7 +10011,8 @@ document.getElementById("sponsorshipTableBody")?.addEventListener("click", async
     document.getElementById("sponsorshipMethod").value = p.formaPagamento || "";
     document.getElementById("sponsorshipNotes").value = p.observacoes || "";
     document.getElementById("sponsorshipProof").value = "";
-    document.getElementById("sponsorshipProofStatus").textContent = p.proofUrl ? `Comprovante atual: ${p.proofFileName || "arquivo anexado"}. Envie outro arquivo para substituir.` : "Nenhum comprovante anexado. O envio é opcional.";
+    const totalAnexos = (p.anexos || []).length + (p.proofFileId ? 1 : 0);
+    document.getElementById("sponsorshipProofStatus").textContent = totalAnexos ? `${totalAnexos} anexo(s) já vinculado(s). Você pode adicionar mais arquivos.` : "Nenhum comprovante anexado. O envio é opcional.";
     document.getElementById("sponsorshipModalTitle").textContent = "Editar recebimento";
     document.getElementById("saveSponsorship").textContent = "SALVAR ALTERAÇÕES";
     abrirModalPatrocinio_();
