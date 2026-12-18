@@ -857,11 +857,11 @@ async function gerenciarExecucaoChecklist(request, env) {
       upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow"});
       raw = await upstream.text();
       try { result = JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida; o resultado do upload é indeterminado."); }
+      if (!upstream.ok || !result.sucesso || !result.dados?.fileId) throw new Error(result.mensagem||"O Google Apps Script não confirmou o envio do anexo; o resultado do upload é indeterminado.");
     } catch(error) {
       console.error("ERRO NO UPLOAD DO ANEXO DO CHECKLIST:",{erro:error?.message||String(error),uploadDriveIndeterminado:{evento:checklist.event_id,checklistId,itemId:item.checklist_item_id,nome:fileName}});
       return resposta({sucesso:false,mensagem:"Não foi possível confirmar o resultado do envio ao Google Drive. Confira a pasta deste item antes de tentar novamente para evitar anexos duplicados.",dados:{uploadDriveIndeterminado:true,eventId:checklist.event_id,checklistId,itemId:item.checklist_item_id,nome:fileName,conferirPastaAntesDeReenviar:true}},502);
     }
-    if (!upstream.ok || !result.sucesso || !result.dados?.fileId) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível salvar o anexo no Google Drive."},502);
     const attachmentId = crypto.randomUUID();
     // A coluna r2_key foi mantida para compatibilidade com a migração já aplicada; agora armazena drive:<fileId>.
     const storageRef = `drive:${result.dados.fileId}`;
@@ -4277,7 +4277,7 @@ async function uploadAnexoDespesaViaDrive(env, body) {
     const raw = await upstream.text();
     let result;
     try { result = JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida; o resultado do upload é indeterminado."); }
-    if (!upstream.ok || !result.sucesso) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível enviar o arquivo ao Google Drive."},502);
+    if (!upstream.ok || !result.sucesso) throw new Error(result.mensagem||"O Google Apps Script não confirmou o envio; o resultado do upload é indeterminado.");
     if (!result.dados?.fileId) throw new Error("O Google Apps Script não confirmou o identificador do arquivo; o resultado do upload é indeterminado.");
     return resposta({sucesso:true,dados:result.dados});
   } catch (error) {
@@ -4442,7 +4442,7 @@ async function uploadAnexoPatrocinioViaDrive(env, body) {
     const upstream = await fetch(env.GAS_WEBAPP_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow"});
     const raw = await upstream.text(); let result;
     try { result = JSON.parse(raw); } catch (_) { throw new Error("O Google Apps Script retornou uma resposta inválida; o resultado do upload é indeterminado."); }
-    if (!upstream.ok || !result.sucesso || !result.dados?.fileId) return resposta({sucesso:false,mensagem:result.mensagem||"Não foi possível enviar o comprovante ao Google Drive."},502);
+    if (!upstream.ok || !result.sucesso || !result.dados?.fileId) throw new Error(result.mensagem||"O Google Apps Script não confirmou o envio do comprovante; o resultado do upload é indeterminado.");
     arquivoDrive = result.dados;
     const attachmentId = crypto.randomUUID();
     await env.DB.prepare("INSERT INTO sponsorship_receipt_attachments (attachment_id,receipt_id,event_id,drive_file_id,file_name,mime_type,file_size,uploaded_by,created_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)")
