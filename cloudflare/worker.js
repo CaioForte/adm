@@ -4549,6 +4549,52 @@ async function completarCadastroAtletaDuplaPublico(request, env) {
 
 
 
+const REGULAMENTO_TEXTO_URL = "https://itaitinga-mtb-inscricoes.pages.dev/assets/docs/regulamento-oficial.txt";
+
+async function obterContextoRegulamento() {
+  try {
+    // Chave por minuto reduz o risco de servir uma cópia antiga após a publicação.
+    const versaoCache = Math.floor(Date.now() / 60000);
+    const upstream = await fetch(`${REGULAMENTO_TEXTO_URL}?v=${versaoCache}`, {
+      headers: { "Accept": "text/plain", "Cache-Control": "no-cache" },
+      cf: { cacheTtl: 60, cacheEverything: true }
+    });
+    if (!upstream.ok) {
+      return { status: "INDISPONIVEL", conteudo: "", mensagem: "O texto extraído do regulamento ainda não está publicado." };
+    }
+
+    const textoOriginal = (await upstream.text()).replace(/\u0000/g, "").trim();
+    if (textoOriginal.length < 100) {
+      return { status: "INDISPONIVEL", conteudo: "", mensagem: "O texto do regulamento está vazio ou incompleto." };
+    }
+
+    const normalizado = textoOriginal.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+    const marcadoresMinuta = [
+      "MINUTA PARA ANALISE",
+      "VERSAO PARA ANALISE INTERNA",
+      "NAO PUBLICAR",
+      "DOCUMENTO DE TRABALHO",
+      "DEFINICAO PENDENTE"
+    ];
+    if (marcadoresMinuta.some(marcador => normalizado.includes(marcador))) {
+      return {
+        status: "MINUTA",
+        conteudo: "",
+        mensagem: "O arquivo publicado está identificado como minuta ou contém definições pendentes; não deve ser usado como regra oficial."
+      };
+    }
+
+    return {
+      status: "OFICIAL",
+      conteudo: textoOriginal.slice(0, 18000),
+      mensagem: "Texto do regulamento publicado e sem marcadores de minuta."
+    };
+  } catch (erro) {
+    console.error("ERRO AO CARREGAR TEXTO DO REGULAMENTO:", erro?.message || String(erro));
+    return { status: "INDISPONIVEL", conteudo: "", mensagem: "Não foi possível carregar o texto do regulamento." };
+  }
+}
+
 async function responderAssistentePublico(request, env) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -4648,6 +4694,8 @@ async function responderAssistentePublico(request, env) {
       }))
     };
 
+    const contextoRegulamento = await obterContextoRegulamento();
+
     const historico = Array.isArray(body.historico) ? body.historico.slice(-4).filter(item => {
       const texto = String(item?.conteudo || "").trim();
       return texto && texto.length <= 700 && !/(?:\b\d{8,}\b|@|\bcpf\b|\btelefone\b|\be-?mail\b)/i.test(texto);
@@ -4670,7 +4718,7 @@ async function responderAssistentePublico(request, env) {
       "Você é a assistente virtual oficial do Itaitinga MTB Race. Responda sempre em português brasileiro, com clareza, educação e objetividade.",
       "Use exclusivamente os dados do evento, categorias e percursos fornecidos no contexto e as informações de privacidade abaixo. Não invente datas, horários, preços, regras, premiações, exigências, prazos ou links.",
       "Se a informação não estiver no contexto, diga que não consegue confirmá-la e oriente o participante a falar com a organização pelo canal oficial sac.itaitingamtbrace@gmail.com.",
-      "REGULAMENTO: não há conteúdo integral do regulamento definitivo validado nesta base. Não interprete nem invente regras de prova. Para perguntas sobre elegibilidade, punições, segurança, equipamentos, premiação ou regras específicas, informe que a organização precisa confirmar. Dúvidas gerais como 'posso trocar de categoria depois de realizar minha inscrição?' são perguntas sobre regras, não consultas de dados pessoais: responda que a regra não está confirmada e encaminhe à organização, sem redirecionar automaticamente para consulta por CPF.",
+      "REGULAMENTO: consulte o contexto REGULAMENTO VIGENTE fornecido nesta conversa. Só trate o texto como fonte oficial quando status for OFICIAL. Se status for MINUTA ou INDISPONIVEL, não use o conteúdo como regra; informe que o regulamento oficial ainda não está disponível e encaminhe dúvidas específicas à organização. Mesmo quando OFICIAL, responda apenas com regras expressamente sustentadas pelo texto, sem completar lacunas ou transformar itens pendentes em regras aprovadas. Se o texto não responder, diga que não consta no regulamento e oriente contato com a organização. Não redirecione dúvidas gerais de regras para consulta por CPF.",
       "INSCRIÇÃO E PAGAMENTO: explique procedimentos gerais de inscrição, categorias, etapas e dúvidas sobre regras sem exigir que a pessoa reformule a pergunta. Menções como 'minha inscrição' ou 'depois que me inscrevi' NÃO significam, por si só, pedido de consulta individual. Só encaminhe ao formulário “Consultar Inscrição” quando a pessoa pedir explicitamente status, confirmação, andamento ou situação do próprio cadastro/pagamento. Nunca peça CPF, documento, senha, código de pagamento ou dados bancários no chat.",
       "PRIVACIDADE: não solicite dados pessoais ou sensíveis. Não revele dados de participantes. Para direitos LGPD, informe o e-mail sac.itaitingamtbrace@gmail.com. Não dê aconselhamento jurídico definitivo.",
       "Não afirme que executou cancelamento, alteração, reembolso ou qualquer ação no sistema. O chat apenas orienta; não altera inscrições nem pagamentos.",
@@ -4678,7 +4726,7 @@ async function responderAssistentePublico(request, env) {
     ].join("\n");
 
     const messages = [
-      { role: "system", content: system + "\n\nDADOS ATUAIS DO EVENTO:\n" + JSON.stringify(contextoEvento) + "\n\nRESUMO DA POLÍTICA DE PRIVACIDADE:\n" + contextoPrivacidade },
+      { role: "system", content: system + "\n\nDADOS ATUAIS DO EVENTO:\n" + JSON.stringify(contextoEvento) + "\n\nREGULAMENTO VIGENTE:\n" + JSON.stringify(contextoRegulamento) + "\n\nRESUMO DA POLÍTICA DE PRIVACIDADE:\n" + contextoPrivacidade },
       ...historico,
       { role: "user", content: mensagem }
     ];
