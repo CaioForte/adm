@@ -74,6 +74,10 @@ Comprovantes legados continuam sendo recuperados somente quando o `fileId` está
 - A rotina interna antiga de exclusão de GPX foi neutralizada: valida o vínculo do arquivo, mas não executa exclusão física.
 
 
+## Links diretos do Google Drive
+
+As respostas administrativas de despesas e patrocínios não expõem mais os campos legados `drive_url`/`proof_url`. A interface de despesas e patrocínios abre comprovantes somente pelos endpoints autenticados do Worker, que validam sessão, evento e vínculo do arquivo. Não há fallback para URL direta do Drive no navegador.
+
 ## Rastreabilidade de uploads sem vínculo no D1
 
 - Inscrições: o Worker registra em memória os IDs retornados pelo Drive antes de inserir cada vínculo em `registration_documents`. Se a etapa seguinte falhar, os registros D1 da tentativa são compensados, mas os arquivos permanecem no Drive; os IDs são enviados ao log e à resposta de erro para conferência.
