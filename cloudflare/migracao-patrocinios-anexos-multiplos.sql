@@ -17,7 +17,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_sponsorship_receipts_event_number
 CREATE TABLE IF NOT EXISTS sponsorship_receipt_counters (
   event_id TEXT PRIMARY KEY,
   last_number INTEGER NOT NULL DEFAULT 0,
-  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE RESTRICT
 );
 
 INSERT INTO sponsorship_receipt_counters (event_id,last_number)
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS sponsorship_receipt_attachments (
   file_size INTEGER NOT NULL DEFAULT 0,
   uploaded_by TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (receipt_id) REFERENCES sponsorship_receipts(id) ON DELETE CASCADE,
+  FOREIGN KEY (receipt_id) REFERENCES sponsorship_receipts(id) ON DELETE RESTRICT,
   FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
 );
 
