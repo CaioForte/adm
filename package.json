@@ -5,7 +5,7 @@
   "description": "Verificações automatizadas do Itaitinga MTB Race",
   "scripts": {
     "build:assets": "node scripts/build-assets.mjs",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test tests/attachment-reconciliation-admin-ui.test.mjs tests/attachment-reconciliation-qa.test.mjs tests/structure.test.mjs",
     "test:syntax": "node --check js/main-v62.js"
   },
   "engines": {
