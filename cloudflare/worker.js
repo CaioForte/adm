@@ -3691,8 +3691,8 @@ async function gerenciarDocumentoInscricao(request, env) {
       nomeAtleta:inscricao.name,cpf:inscricao.cpf||"",tipoDocumento:String(body.tipoDocumento||"ANEXO")
     });
     arquivoDrivePreservado = salvo;
+    if (!salvo.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo; o resultado do upload é indeterminado.");
     uploadDriveIniciado = false;
-    if (!salvo.fileId) throw new Error("O Google Drive não retornou o identificador do arquivo.");
     const objectKey="drive:"+salvo.fileId;
     const existente=await env.DB.prepare("SELECT id FROM registration_documents WHERE registration_id=? AND object_key=? LIMIT 1").bind(inscricao.id,objectKey).first();
     if(!existente) await env.DB.prepare(`INSERT INTO registration_documents (id,registration_id,file_name,object_key,content_type) VALUES (?,?,?,?,?)`)
