@@ -72,3 +72,14 @@ Comprovantes legados continuam sendo recuperados somente quando o `fileId` está
 - A remoção manual de GPX desvincula o arquivo do percurso no D1, mas mantém o arquivo no Google Drive.
 - A substituição de GPX mantém a versão anterior na pasta individual do percurso. A nova versão passa a ser a versão ativa no cadastro.
 - A rotina interna antiga de exclusão de GPX foi neutralizada: valida o vínculo do arquivo, mas não executa exclusão física.
+
+
+## Rastreabilidade de uploads sem vínculo no D1
+
+- Inscrições: o Worker registra em memória os IDs retornados pelo Drive antes de inserir cada vínculo em `registration_documents`. Se a etapa seguinte falhar, os registros D1 da tentativa são compensados, mas os arquivos permanecem no Drive; os IDs são enviados ao log e à resposta de erro para conferência.
+- Checklist: se o upload concluir e a gravação do histórico ou de `checklist_attachments` falhar, a resposta informa o ID do arquivo preservado, evento, checklist e item.
+- Patrocínios: se o upload concluir e a inserção em `sponsorship_receipt_attachments` falhar, a resposta e o log informam o ID preservado e o recebimento correspondente.
+- Pagamentos de despesas: se o arquivo já enviado não puder ser vinculado à parcela, a resposta e o log preservam o ID, evento e parcela para regularização.
+- Percursos: se o GPX for criado no Drive e a atualização do vínculo em `routes` falhar, o Worker informa o ID do arquivo preservado e o percurso.
+- Essas informações ajudam na reconciliação manual, mas não substituem uma rotina de inventário de órfãos. Não há exclusão automática, nem tentativa de compensação destrutiva.
+- Respostas perdidas, timeout após o Drive criar o arquivo ou resposta inválida do Apps Script ainda podem exigir conferência manual da pasta individual do registro. Nenhuma operação automática de varredura ou movimentação foi criada.
