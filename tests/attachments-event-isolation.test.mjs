@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 
 const read = (file) => readFileSync(resolve(process.cwd(), file), "utf8");
 const worker = read("cloudflare/worker.js");
@@ -241,4 +242,40 @@ test("checklist mantém a validação de assinatura antes de chamar o Apps Scrip
   const handler = asyncFunctionSource(worker, "gerenciarExecucaoChecklist");
   assert.match(handler, /validSignature/);
   assert.match(handler, /O conteúdo do arquivo não corresponde ao formato informado/);
+});
+
+
+test("validador do Worker aceita assinaturas reais e rejeita MIME adulterado", () => {
+  const validate = runInNewContext("(" + functionSource(worker, "validarArquivoUploadBase64") + ")");
+  const encode = (bytes) => Buffer.from(bytes).toString("base64");
+  const fixtures = [
+    ["application/pdf",[0x25,0x50,0x44,0x46,0x2D,0x31]],
+    ["image/jpeg",[0xFF,0xD8,0xFF,0xE0]],
+    ["image/png",[0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]],
+    ["image/webp",[0x52,0x49,0x46,0x46,0x00,0x00,0x00,0x00,0x57,0x45,0x42,0x50]]
+  ];
+  for (const [mime,bytes] of fixtures) {
+    assert.equal(validate(encode(bytes),mime,fixtures.map(x=>x[0])).valido,true,mime);
+  }
+  assert.equal(validate(encode([0x25,0x50,0x44,0x46,0x2D]),"image/png",fixtures.map(x=>x[0])).valido,false);
+  assert.equal(validate("not-base64","application/pdf",fixtures.map(x=>x[0])).valido,false);
+  assert.equal(validate(encode([1,2,3]),"application/octet-stream",fixtures.map(x=>x[0])).valido,false);
+  const tooLarge = Buffer.alloc(5*1024*1024+1,0x41).toString("base64");
+  assert.equal(validate(tooLarge,"application/pdf",fixtures.map(x=>x[0])).valido,false);
+});
+
+test("validador Apps Script reconhece bytes assinados e rejeita conteúdo incompatível", () => {
+  const validate = runInNewContext("(" + functionSource(codigo, "validarAssinaturaArquivo_") + ")");
+  const fixtures = [
+    ["application/pdf",[0x25,0x50,0x44,0x46,0x2D]],
+    ["image/jpeg",[0xFF,0xD8,0xFF,0xE0]],
+    ["image/png",[0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]],
+    ["image/webp",[0x52,0x49,0x46,0x46,0x00,0x00,0x00,0x00,0x57,0x45,0x42,0x50]]
+  ];
+  for (const [mime,unsigned] of fixtures) {
+    const signed = unsigned.map(value => value > 127 ? value - 256 : value);
+    assert.equal(validate(signed,mime),true,mime);
+  }
+  assert.throws(() => validate([0x25,0x50,0x44,0x46,0x2D],"image/png"));
+  assert.throws(() => validate([],"application/pdf"));
 });
