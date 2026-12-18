@@ -7,6 +7,7 @@ const read = (file) => readFileSync(resolve(process.cwd(), file), "utf8");
 const worker = read("cloudflare/worker.js");
 const codigo = read("backend/Codigo.gs");
 const despesas = read("backend/Despesas.gs");
+const migration = read("cloudflare/migracao-patrocinios-anexos-multiplos.sql");
 
 function functionSource(source, name) {
   const start = source.indexOf(`function ${name}(`);
@@ -150,4 +151,35 @@ test("despesas: vínculo de comprovante valida fileId na pasta Drive da despesa 
   const dispatch = codigo.indexOf('case "checkExpenseAttachmentWorker"');
   assert.notEqual(dispatch, -1);
   assert.match(codigo.slice(dispatch, dispatch + 450), /CLOUDFLARE_UPLOAD_SECRET/);
+});
+
+
+test("migration: metadados de anexos bloqueiam exclusão do recebimento e do evento", () => {
+  assert.match(migration, /FOREIGN KEY \(receipt_id\) REFERENCES sponsorship_receipts\(id\) ON DELETE RESTRICT/);
+  assert.match(migration, /FOREIGN KEY \(event_id\) REFERENCES events\(id\) ON DELETE RESTRICT/);
+  assert.doesNotMatch(migration, /ON DELETE CASCADE/);
+});
+
+test("despesas: exclusão é bloqueada por vínculos no D1 antes da verificação no Drive", () => {
+  const handler = asyncFunctionSource(worker, "excluirDespesaD1");
+  assert.match(handler, /FROM expense_payment_attachments a/);
+  assert.match(handler, /INNER JOIN expense_payments p ON p\.id=a\.payment_id/);
+  assert.match(handler, /WHERE p\.expense_id=\?/);
+  assert.match(handler, /quantidadeAnexosD1 > 0/);
+  assert.match(handler, /},409\)/);
+});
+
+test("inscrições: upload sem vínculo no D1 informa o ID do arquivo preservado", () => {
+  const handler = asyncFunctionSource(worker, "gerenciarDocumentoInscricao");
+  assert.match(handler, /let arquivoDrivePreservado = null/);
+  assert.match(handler, /arquivoDrivePreservado = salvo/);
+  assert.match(handler, /fileId:arquivoDrivePreservado\.fileId/);
+  assert.match(handler, /arquivoPreservado:true/);
+});
+
+test("upload legado de inscrição não retorna URL direta nem assume evento MTB2026", () => {
+  const handler = functionSource(codigo, "uploadArquivo_");
+  assert.match(handler, /body\.evento \|\| ""/);
+  assert.doesNotMatch(handler, /drive\.google\.com/);
+  assert.doesNotMatch(handler, /\burl\s*:/);
 });
