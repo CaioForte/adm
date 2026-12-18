@@ -129,7 +129,7 @@ A etapa integrada só pode ser considerada aprovada quando:
 ## Estado atual
 
 - Auditoria estática dos fluxos e validações de upload concluída na branch.
-- 26 testes automatizados aprovados pelo GitHub Actions na última execução.
+- 49 testes automatizados aprovados pelo GitHub Actions na execução 73 (49 aprovados, 0 falhas).
 - Sintaxe do Worker e dos arquivos Apps Script aprovada.
 - Nenhum teste integrado com serviços reais de produção foi executado.
 - Nenhuma migration foi aplicada em produção.
