@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS sponsorship_receipt_attachments (
   uploaded_by TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (receipt_id) REFERENCES sponsorship_receipts(id) ON DELETE RESTRICT,
-  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE RESTRICT
 );
 
 CREATE INDEX IF NOT EXISTS idx_sponsorship_receipt_attachments_receipt
