@@ -28,5 +28,6 @@ test("painel envia sessão e evento selecionado para rota autenticada", () => {
 test("interface só aceita relatório explicitamente marcado como somente leitura", () => {
   assert.match(js, /report\?\.readOnly !== true \|\| report\?\.repairPerformed !== false/);
   assert.match(js, /Nenhum reparo, movimentação ou exclusão foi executado/);
+  assert.match(js, /item\.status \|\| item\.code \|\| item\.type/);
   assert.doesNotMatch(js, /setTrashed\s*\(|\.moveTo\s*\(/);
 });
