@@ -523,3 +523,14 @@ test("inscrições: falha de comunicação durante upload é diferenciada de fal
   assert.match(adminRegistration, /arquivoDrivePreservado/);
   assert.match(adminRegistration, /conferirPastaAntesDeReenviar:\s*true/);
 });
+
+
+test("inscrição em dupla: conclusão do Atleta 2 registra IDs de uploads parciais e sinaliza timeout", () => {
+  const handler = asyncFunctionSource(worker, "completarCadastroAtletaDuplaPublico");
+  assert.match(handler, /arquivosDriveCriados/);
+  assert.match(handler, /uploadDriveEmAndamento/);
+  assert.match(handler, /numeroInscricao/);
+  assert.match(handler, /fileId: salvo\.fileId/);
+  assert.match(handler, /uploadDriveIndeterminado/);
+  assert.match(handler, /conferirPastaAntesDeReenviar:\s*true/);
+});
