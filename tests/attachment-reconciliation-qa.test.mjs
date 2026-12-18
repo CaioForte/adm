@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reconcileAttachmentsForQA } from "../cloudflare/attachment-reconciliation-qa.js";
-import { getAttachmentReconciliationQueries } from "../cloudflare/attachment-reconciliation-d1.js";
+import { getAttachmentReconciliationQueries, getAttachmentReconciliationSchemaRequirements } from "../cloudflare/attachment-reconciliation-d1.js";
 
 function dbWithEmptyRows() {
   const queries = getAttachmentReconciliationQueries();
