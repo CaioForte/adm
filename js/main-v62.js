@@ -3292,6 +3292,9 @@ function normalizarCategorias_(valor) {
     return {
       id: String(x.id || "").trim(),
       nome: String(x.nome || x.name || "").trim(),
+      idadeMinima: x.idadeMinima === null || x.idadeMinima === undefined || x.idadeMinima === ""
+        ? null
+        : Number(x.idadeMinima),
       idadeMaxima: x.idadeMaxima === null || x.idadeMaxima === undefined || x.idadeMaxima === ""
         ? null
         : Number(x.idadeMaxima),
@@ -3781,11 +3784,7 @@ function renderCategoriasConfig_() {
             </b>
 
             <span>
-              ${
-                c.idadeMaxima
-                  ? `Idade máxima: ${c.idadeMaxima} anos`
-                  : "Sem idade máxima definida"
-              }
+              ${[c.idadeMinima != null ? `Idade mínima: ${c.idadeMinima} anos` : "", c.idadeMaxima != null ? `Idade máxima: ${c.idadeMaxima} anos` : "Sem idade máxima definida"].filter(Boolean).join(" • ")}
             </span>
 
             ${c.local ? '<span class="category-documents-summary"><b>Categoria local — exclusiva para residentes</b></span>' : ''}
@@ -4609,6 +4608,7 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
       .value
       .trim();
 
+  const idadeMinima = document.getElementById("categoryIdadeMinima")?.value ?? "";
   const idadeMaxima =
     document
       .getElementById("categoryIdadeMaxima")
@@ -4623,6 +4623,10 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
   const tipoParticipacao = document.getElementById("categoryType")?.value || "INDIVIDUAL";
   const composicao = document.getElementById("categoryComposition")?.value || "LIVRE";
   const percursoId = document.getElementById("categoryRouteId")?.value || "";
+
+  if (idadeMinima !== "" && (!Number.isInteger(Number(idadeMinima)) || Number(idadeMinima) < 0 || Number(idadeMinima) > 120)) return mostrarErroConfig_("categoryError", "Informe uma idade mínima válida entre 0 e 120 anos.");
+  if (idadeMaxima !== "" && (!Number.isInteger(Number(idadeMaxima)) || Number(idadeMaxima) < 0 || Number(idadeMaxima) > 120)) return mostrarErroConfig_("categoryError", "Informe uma idade máxima válida entre 0 e 120 anos.");
+  if (idadeMinima !== "" && idadeMaxima !== "" && Number(idadeMinima) > Number(idadeMaxima)) return mostrarErroConfig_("categoryError", "A idade mínima não pode ser maior que a idade máxima.");
 
   if (!nome) {
 
@@ -4708,6 +4712,8 @@ document.getElementById("categoryForm")?.addEventListener("submit", async e => {
          token: s.token,
     id: categoriaEditandoId,
     nome: nome,
+    idadeMinima: idadeMinima,
+    idadeMinima: idadeMinima,
     idadeMaxima: idadeMaxima,
     documentosObrigatorios: documentosObrigatorios,
     local: categoriaLocal,
@@ -4869,12 +4875,9 @@ function abrirEdicaoCategoria_(id) {
 
   }
 
-  if (idade) {
-
-    idade.value =
-      categoria.idadeMaxima ?? "";
-
-  }
+  if (idade) idade.value = categoria.idadeMaxima ?? "";
+  const idadeMinimaInput = document.getElementById("categoryIdadeMinima");
+  if (idadeMinimaInput) idadeMinimaInput.value = categoria.idadeMinima ?? "";
 
   preencherDocumentosCategoria_(
     categoria.documentosObrigatorios || []
