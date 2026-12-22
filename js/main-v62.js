@@ -573,17 +573,28 @@ function renderizarAcoesCheckout_(container, url, id = "", evento = "", permitir
   container.textContent = url && url !== "—" ? "Link de checkout inválido ou não confiável." : "—";
 }
 
-async function gerarCheckoutInscricao_(id, evento) {
+async function gerarCheckoutInscricao_(id, evento, substituirExistente = false) {
   try {
     const sessao = getSession() || {};
-    const r = await fetch(`${WORKER_API_URL}/admin/registration-checkout`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,evento,token:sessao.token})});
+    const r = await fetch(`${WORKER_API_URL}/admin/registration-checkout`, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({id,evento,token:sessao.token,substituirExistente})
+    });
     const j = await r.json();
     if (!r.ok || !j.sucesso) throw new Error(j.mensagem || "Não foi possível gerar o checkout.");
     const url = urlHttpsSegura_(j.dados.checkoutUrl, HOSTS_CHECKOUT_PERMITIDOS_);
     if (!url) throw new Error("O servidor retornou um link de checkout inválido.");
     renderizarAcoesCheckout_(document.getElementById("dCheckoutUrl"), url);
-    notificar("success", "CHECKOUT GERADO", "O link de pagamento está disponível no detalhe da inscrição.");
-  } catch(e) { notificar("error", "ERRO NO CHECKOUT", e.message || "Erro ao gerar checkout."); }
+    notificar("success", "CHECKOUT GERADO", substituirExistente
+      ? "Novo checkout criado. Oriente o atleta a descartar o link anterior e consultar o CPF no site."
+      : "O link de pagamento está disponível no detalhe da inscrição.");
+    return j.dados;
+  } catch(e) {
+    if (substituirExistente) throw e;
+    notificar("error", "ERRO NO CHECKOUT", e.message || "Erro ao gerar checkout.");
+    return null;
+  }
 }
 
 async function copiarCheckoutInscricao_(url) {
@@ -7228,6 +7239,13 @@ function abrirEdicao() {
   document.getElementById("editObservacao").value =
     inscricaoAtual.observacao || "";
 
+  const btnSalvarNovoCheckout = document.getElementById("saveEditAndCheckoutAction");
+  if (btnSalvarNovoCheckout) {
+    const pagamentoPendente = String(inscricaoAtual.pagamento || "").toUpperCase() !== "PAGO";
+    const checkoutExistente = Boolean(String(inscricaoAtual.checkoutUrl || "").trim());
+    btnSalvarNovoCheckout.hidden = !(pagamentoPendente && checkoutExistente && Number(inscricaoAtual.valor || 0) > 0);
+  }
+
   document.getElementById("editPanel").hidden = false;
   document.getElementById("editAction").disabled = true;
 
@@ -7339,83 +7357,76 @@ document
   };
 
 
-document
-  .getElementById("saveEditAction")
-  .onclick = async () => {
+async function salvarEdicaoInscricao_(gerarNovoCheckout = false) {
+  if (!inscricaoAtual) return;
+  const s = getSession();
+  if (!s?.token) { showLogin(); return; }
 
-    if (!inscricaoAtual) return;
+  const btn = document.getElementById(gerarNovoCheckout ? "saveEditAndCheckoutAction" : "saveEditAction");
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = gerarNovoCheckout ? "SALVANDO E GERANDO..." : "SALVANDO...";
 
-    const s = getSession();
-    if (!s?.token) {
-      showLogin();
-      return;
+  try {
+    const id = valor(inscricaoAtual, "numeroInscricao", "numero");
+    const atualizado = await apiPost("editarInscricao", {
+      token: s.token,
+      evento: inscricaoAtual.evento || EVENTO_ATUAL,
+      id,
+      nome: document.getElementById("editNome").value.trim(),
+      cpf: document.getElementById("editCpf").value.trim(),
+      email: document.getElementById("editEmail").value.trim(),
+      telefone: document.getElementById("editTelefone").value.trim(),
+      dataNascimento: document.getElementById("editDataNascimento").value,
+      sexo: document.getElementById("editSexo").value,
+      estado: document.getElementById("editEstado").value.trim().toUpperCase(),
+      cidade: document.getElementById("editCidade").value.trim(),
+      pcd: document.getElementById("editPcd").value.trim(),
+      equipe: document.getElementById("editEquipe").value.trim(),
+      categoria: document.getElementById("editCategoria").value,
+      valor: document.getElementById("editValor").value,
+      cortesia: document.getElementById("editCortesia").checked,
+      observacao: document.getElementById("editObservacao").value.trim()
+    });
+
+    inscricaoAtual = atualizado;
+    preencherDetalhes(atualizado);
+
+    if (gerarNovoCheckout) {
+      if (String(atualizado.pagamento || "").toUpperCase() === "PAGO") {
+        throw new Error("O pagamento foi confirmado. O checkout não foi substituído.");
+      }
+      await gerarCheckoutInscricao_(id, atualizado.evento || EVENTO_ATUAL, true);
+      const atualizadoComCheckout = await apiGet("inscricao", {
+        token: s.token, evento: atualizado.evento || EVENTO_ATUAL, id
+      });
+      inscricaoAtual = atualizadoComCheckout;
+      preencherDetalhes(atualizadoComCheckout);
     }
 
-    const btn = document.getElementById("saveEditAction");
-    const old = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "SALVANDO...";
+    document.getElementById("editPanel").hidden = true;
+    document.getElementById("editAction").disabled = false;
+    notificar("success", gerarNovoCheckout ? "CADASTRO CORRIGIDO" : "INSCRIÇÃO ATUALIZADA",
+      gerarNovoCheckout
+        ? "Dados corrigidos e novo checkout gerado. Oriente a pessoa a consultar o CPF no site."
+        : "Os dados da inscrição foram salvos com sucesso.");
 
-    try {
+    await carregarInscricoes();
+    await carregarDashboard();
+  } catch (e) {
+    notificar("error", gerarNovoCheckout ? "ERRO AO CORRIGIR CADASTRO" : "ERRO AO SALVAR",
+      e.message || "Não foi possível salvar as alterações.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
 
-      const id = valor(
-        inscricaoAtual,
-        "numeroInscricao",
-        "numero"
-      );
-
-      const atualizado = await apiPost(
-        "editarInscricao",
-        {
-          token: s.token,
-          evento: inscricaoAtual.evento || EVENTO_ATUAL,
-          id,
-          nome: document.getElementById("editNome").value.trim(),
-          cpf: document.getElementById("editCpf").value.trim(),
-          email: document.getElementById("editEmail").value.trim(),
-          telefone: document.getElementById("editTelefone").value.trim(),
-          dataNascimento: document.getElementById("editDataNascimento").value,
-          sexo: document.getElementById("editSexo").value,
-          estado: document.getElementById("editEstado").value.trim().toUpperCase(),
-          cidade: document.getElementById("editCidade").value.trim(),
-          pcd: document.getElementById("editPcd").value.trim(),
-          equipe: document.getElementById("editEquipe").value.trim(),
-          categoria: document.getElementById("editCategoria").value,
-          valor: document.getElementById("editValor").value,
-          cortesia: document.getElementById("editCortesia").checked,
-          observacao: document.getElementById("editObservacao").value.trim()
-        }
-      );
-
-      inscricaoAtual = atualizado;
-      preencherDetalhes(atualizado);
-
-      document.getElementById("editPanel").hidden = true;
-      document.getElementById("editAction").disabled = false;
-
-      notificar(
-        "success",
-        "INSCRIÇÃO ATUALIZADA",
-        "Os dados da inscrição foram salvos com sucesso."
-      );
-
-      await carregarInscricoes();
-      await carregarDashboard();
-
-    } catch (e) {
-
-      notificar(
-        "error",
-        "ERRO AO SALVAR",
-        e.message || "Não foi possível salvar as alterações."
-      );
-
-    } finally {
-      btn.disabled = false;
-      btn.textContent = old;
-    }
-  };
-
+document.getElementById("saveEditAction")?.addEventListener("click", () => salvarEdicaoInscricao_(false));
+document.getElementById("saveEditAndCheckoutAction")?.addEventListener("click", () => {
+  if (!confirm("Confirma corrigir os dados e gerar um novo checkout? O link anterior deixará de ser reconhecido pelo sistema. Depois, peça à pessoa para consultar o CPF no site.")) return;
+  salvarEdicaoInscricao_(true);
+});
 
 /* =====================================================
    VALIDAR INSCRIÇÃO
