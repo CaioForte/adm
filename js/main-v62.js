@@ -1411,8 +1411,9 @@ async function carregarInscricoes() {
 
     const d = j.dados;
 
-    inscricoes = d.inscricoes || [];
+    inscricoes = Array.isArray(d.inscricoes) ? d.inscricoes : [];
 
+    atualizarFiltroCategorias_();
     render();
 
   } catch (e) {
@@ -1446,6 +1447,27 @@ document.getElementById("refreshRegistrationsBtn")?.addEventListener("click", as
   }
 });
 
+
+function atualizarFiltroCategorias_() {
+  const select = document.getElementById("categoryFilter");
+  if (!select) return;
+
+  const valorAtual = select.value || "todas";
+  const categorias = [...new Set(
+    inscricoes
+      .map(item => String(item.categoria || "").trim())
+      .filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b, "pt-BR", {sensitivity:"base"}));
+
+  select.replaceChildren(new Option("Todas as categorias", "todas"));
+  categorias.forEach(categoria => {
+    select.add(new Option(categoria, categoria));
+  });
+
+  select.value = categorias.includes(valorAtual) ? valorAtual : "todas";
+}
+
+document.getElementById("categoryFilter")?.addEventListener("change", render);
 
 function render() {
 
