@@ -7241,10 +7241,11 @@ function abrirEdicao() {
 
   const btnSalvarNovoCheckout = document.getElementById("saveEditAndCheckoutAction");
   if (btnSalvarNovoCheckout) {
+    // O checkout pode estar vinculado ao outro atleta da dupla; não exigir
+    // checkoutUrl nem valor individual no objeto do atleta selecionado.
     const pagamentoPendente = String(inscricaoAtual.pagamento || "").toUpperCase() !== "PAGO";
-    const checkoutExistente = Boolean(String(inscricaoAtual.checkoutUrl || inscricaoAtual.checkout_url || "").trim());
-    const valorFinanceiro = Number(inscricaoAtual.valorGrupo ?? inscricaoAtual.valor ?? 0);
-    btnSalvarNovoCheckout.hidden = !(pagamentoPendente && checkoutExistente && valorFinanceiro > 0);
+    const inscricaoAtiva = String(inscricaoAtual.status || inscricaoAtual.statusInscricao || "").toUpperCase() !== "CANCELADO";
+    btnSalvarNovoCheckout.hidden = !(pagamentoPendente && inscricaoAtiva);
   }
 
   document.getElementById("editPanel").hidden = false;
@@ -7385,7 +7386,8 @@ async function salvarEdicaoInscricao_(gerarNovoCheckout = false) {
       pcd: document.getElementById("editPcd").value.trim(),
       equipe: document.getElementById("editEquipe").value.trim(),
       categoria: document.getElementById("editCategoria").value,
-      valor: document.getElementById("editValor").value,
+      // Não enviar valor ao editar dados cadastrais: em duplas o valor do
+      // atleta pode ser zero mesmo quando existe cobrança para o grupo.
       cortesia: document.getElementById("editCortesia").checked,
       observacao: document.getElementById("editObservacao").value.trim()
     });
