@@ -586,9 +586,9 @@ async function gerarCheckoutInscricao_(id, evento, substituirExistente = false) 
     const url = urlHttpsSegura_(j.dados.checkoutUrl, HOSTS_CHECKOUT_PERMITIDOS_);
     if (!url) throw new Error("O servidor retornou um link de checkout inválido.");
     renderizarAcoesCheckout_(document.getElementById("dCheckoutUrl"), url);
-    notificar("success", "CHECKOUT GERADO", substituirExistente
-      ? "Novo checkout criado. Oriente o atleta a descartar o link anterior e consultar o CPF no site."
-      : "O link de pagamento está disponível no detalhe da inscrição.");
+    if (!substituirExistente) {
+      notificar("success", "CHECKOUT GERADO", "O link de pagamento está disponível no detalhe da inscrição.");
+    }
     return j.dados;
   } catch(e) {
     if (substituirExistente) throw e;
