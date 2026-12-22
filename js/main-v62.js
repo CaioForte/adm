@@ -7223,8 +7223,8 @@ function abrirEdicao() {
   const categoria = valor(inscricaoAtual, "categoria");
   preencherSelectCategorias_("editCategoria", categoria === "—" ? "" : categoria);
   const categoriaAtual = document.getElementById("editCategoria").value;
-  const categoriaConfig = categoriasConfig.find(c => c.nome === categoriaAtual);
-  const valorInscricao = categoriaConfig ? Number(categoriaConfig.valor) : Number(inscricaoAtual.valor || 0);
+  // Usa o valor realmente salvo no registro/grupo, sem recalcular pelo lote atual.
+  const valorInscricao = Number(inscricaoAtual.valorGrupo ?? inscricaoAtual.valor ?? 0);
   document.getElementById("editValor").value =
     Number.isFinite(valorInscricao) ? valorInscricao.toFixed(2) : "0.00";
 
@@ -7242,8 +7242,9 @@ function abrirEdicao() {
   const btnSalvarNovoCheckout = document.getElementById("saveEditAndCheckoutAction");
   if (btnSalvarNovoCheckout) {
     const pagamentoPendente = String(inscricaoAtual.pagamento || "").toUpperCase() !== "PAGO";
-    const checkoutExistente = Boolean(String(inscricaoAtual.checkoutUrl || "").trim());
-    btnSalvarNovoCheckout.hidden = !(pagamentoPendente && checkoutExistente && Number(inscricaoAtual.valor || 0) > 0);
+    const checkoutExistente = Boolean(String(inscricaoAtual.checkoutUrl || inscricaoAtual.checkout_url || "").trim());
+    const valorFinanceiro = Number(inscricaoAtual.valorGrupo ?? inscricaoAtual.valor ?? 0);
+    btnSalvarNovoCheckout.hidden = !(pagamentoPendente && checkoutExistente && valorFinanceiro > 0);
   }
 
   document.getElementById("editPanel").hidden = false;
