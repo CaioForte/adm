@@ -531,6 +531,7 @@ function urlHttpsSegura_(valor, hostsPermitidos = null) {
 }
 
 const HOSTS_CHECKOUT_PERMITIDOS_ = [
+  "checkout.infinitepay.io",
   "checkout.infinitepay.com.br",
   "pay.infinitepay.io"
 ];
