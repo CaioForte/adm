@@ -1413,6 +1413,26 @@
           <button type="button" class="modal-primary" id="applyDiscountAction">APLICAR DESCONTO E GERAR CHECKOUT</button>
         </div>
       </div>
+      <div id="changeCategoryPanel" class="edit-panel" hidden>
+        <div class="edit-head"><span>INSCRIÇÃO PAGA</span><h3>Trocar categoria</h3></div>
+        <div class="edit-grid">
+          <label class="wide">NOVA CATEGORIA
+            <select id="changeCategorySelect"><option value="">Selecione a nova categoria</option></select>
+          </label>
+          <div class="detail-field wide" id="changeCategoryInfo" aria-live="polite">A diferença será calculada pelo lote original da inscrição.</div>
+          <label class="wide">MOTIVO DA TROCA (OBRIGATÓRIO)
+            <textarea id="changeCategoryReason" rows="3" maxlength="1000" placeholder="Explique o motivo da alteração."></textarea>
+          </label>
+        </div>
+        <div class="edit-actions">
+          <button type="button" class="modal-secondary" id="cancelCategoryChangeAction">CANCELAR</button>
+          <button type="button" class="modal-primary" id="applyCategoryChangeAction" disabled>CONFIRMAR TROCA</button>
+        </div>
+      </div>
+      <div id="categoryChangeHistorySection" class="documents" hidden>
+        <div class="documents-head"><div><span>HISTÓRICO</span><h3>Trocas de categoria</h3></div></div>
+        <div id="dCategoryChangeHistory" class="file-list"></div>
+      </div>
       <div id="discountHistorySection" class="documents" hidden>
         <div class="documents-head">
           <div><span>FINANCEIRO</span><h3>Histórico de descontos</h3></div>
@@ -1497,6 +1517,7 @@
       </div>
 
       <div class="modal-actions">
+        <button type="button" class="modal-secondary" id="changeCategoryAction" hidden>TROCAR CATEGORIA</button>
         <button type="button" class="modal-secondary" id="discountAction">CONCEDER DESCONTO</button>
         <button type="button" class="modal-secondary" id="editAction">EDITAR</button>
         <button type="button" class="modal-secondary" id="paymentAction" >ALTERAR PAGAMENTO</button>
@@ -2775,6 +2796,6 @@
 </div>
 </div></section>
 </main>
-<script src="js/main-v62.js?v=20261223-paid-category-lock-1"></script>
+<script src="js/main-v62.js?v=20261223-category-change-1"></script>
 </body>
 </html>
