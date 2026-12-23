@@ -385,6 +385,15 @@ async function apiPost(
     return j.dados;
   }
 
+  if (action === "trocarCategoriaPaga") {
+    const r = await fetch(`${WORKER_API_URL}/admin/registration-category-change`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+    });
+    const j = await r.json();
+    if (!r.ok || !j.sucesso) throw Error(j.mensagem || "Não foi possível trocar a categoria.");
+    return j.dados;
+  }
+
   if (action === "concederDesconto") {
     const r = await fetch(`${WORKER_API_URL}/admin/registration-discount`, {
       method: "POST",
@@ -6159,6 +6168,29 @@ document
     descontoBtn.disabled = !podeConcederDesconto;
     descontoBtn.title = podeConcederDesconto ? "Conceder desconto e gerar um novo checkout." : "Disponível somente para inscrições pendentes que não sejam cortesia.";
   }
+  const historicoTrocas = Array.isArray(x.historicoTrocasCategoria) ? x.historicoTrocasCategoria : [];
+  const trocaPendente = historicoTrocas.some(t => String(t.status || "").toUpperCase() === "PENDENTE");
+  const botaoTroca = document.getElementById("changeCategoryAction");
+  const pagamentoConfirmado = String(valor(x,"pagamento")).toUpperCase() === "PAGO";
+  const inscricaoCancelada = String(valor(x,"statusInscricao","status")).toUpperCase() === "CANCELADO";
+  const podeTrocarCategoria = pagamentoConfirmado && !Boolean(x.cortesia) && !inscricaoCancelada && !trocaPendente;
+  if (botaoTroca) {
+    botaoTroca.hidden = !pagamentoConfirmado;
+    botaoTroca.disabled = !podeTrocarCategoria;
+    botaoTroca.title = trocaPendente ? "Já existe um complemento aguardando pagamento." : (podeTrocarCategoria ? "Trocar categoria com registro financeiro separado." : "Disponível para inscrições pagas, não canceladas e sem cortesia.");
+  }
+  const trocaHistorySection = document.getElementById("categoryChangeHistorySection");
+  const trocaHistoryEl = document.getElementById("dCategoryChangeHistory");
+  if (trocaHistorySection && trocaHistoryEl) {
+    trocaHistorySection.hidden = historicoTrocas.length === 0;
+    trocaHistoryEl.innerHTML = historicoTrocas.map(t => {
+      const pendente = String(t.status || "").toUpperCase() === "PENDENTE";
+      const statusLabel = pendente ? "Aguardando complemento" : (String(t.status || "").toUpperCase() === "PAGO" ? "Complemento pago" : "Sem complemento");
+      const linkSeguro = pendente ? urlHttpsSegura_(t.checkoutUrl) : "";
+      const checkout = linkSeguro ? '<a class="action" href="' + esc(linkSeguro) + '" target="_blank" rel="noopener noreferrer">ABRIR CHECKOUT</a>' : "";
+      return '<div class="file-item"><div><strong>' + esc(t.categoriaAnterior) + ' → ' + esc(t.categoriaNova) + '</strong><small>' + esc(statusLabel) + ' · Complemento: ' + esc(moeda(Number(t.complemento || 0))) + '<br>' + esc(t.motivo) + '<br>Alterado por ' + esc(t.administrador) + ' em ' + esc(t.data || "—") + '</small>' + checkout + '</div></div>';
+    }).join("");
+  }
   const historicoDescontos = Array.isArray(x.historicoDescontos) ? x.historicoDescontos : [];
   const historicoSection = document.getElementById("discountHistorySection");
   const historicoEl = document.getElementById("dDiscountHistory");
@@ -7438,6 +7470,76 @@ function atualizarPreviaDesconto_() {
   const btn = document.getElementById("applyDiscountAction");
   if (btn) btn.disabled = !valido || !String(document.getElementById("discountReason")?.value || "").trim();
 }
+function abrirPainelTrocaCategoria_() {
+  if (!inscricaoAtual) return;
+  const select = document.getElementById("changeCategorySelect");
+  document.getElementById("changeCategoryReason").value = "";
+  const atual = String(valor(inscricaoAtual,"categoria") || "");
+  const opcoes = categoriasConfig.filter(c => c.ativo && c.id && c.nome !== atual);
+  select.innerHTML = '<option value="">Selecione a nova categoria</option>' + opcoes.map(c => {
+    const percurso = nomePercursoCategoria_(c.nome);
+    const label = percurso && percurso !== "—" ? c.nome + " · " + percurso : c.nome;
+    return '<option value="' + esc(c.id) + '">' + esc(label) + '</option>';
+  }).join("");
+  document.getElementById("changeCategoryInfo").textContent = "O cálculo usará o lote original da inscrição. Se a nova categoria custar mais, será gerado um checkout complementar. Se custar igual ou menos, não haverá nova cobrança nem reembolso.";
+  document.getElementById("changeCategoryPanel").hidden = false;
+  document.getElementById("changeCategoryAction").disabled = true;
+  document.getElementById("applyCategoryChangeAction").disabled = true;
+  document.getElementById("changeCategoryPanel").scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+document.getElementById("changeCategoryAction")?.addEventListener("click", abrirPainelTrocaCategoria_);
+document.getElementById("cancelCategoryChangeAction")?.addEventListener("click", () => {
+  document.getElementById("changeCategoryPanel").hidden = true;
+  document.getElementById("changeCategoryAction").disabled = false;
+});
+function validarFormularioTrocaCategoria_() {
+  const ok = Boolean(document.getElementById("changeCategorySelect")?.value) &&
+    String(document.getElementById("changeCategoryReason")?.value || "").trim().length >= 3;
+  const btn = document.getElementById("applyCategoryChangeAction");
+  if (btn) btn.disabled = !ok;
+}
+["changeCategorySelect","changeCategoryReason"].forEach(id => {
+  document.getElementById(id)?.addEventListener("input", validarFormularioTrocaCategoria_);
+  document.getElementById(id)?.addEventListener("change", validarFormularioTrocaCategoria_);
+});
+document.getElementById("applyCategoryChangeAction")?.addEventListener("click", async () => {
+  if (!inscricaoAtual) return;
+  const sessao = getSession() || {};
+  if (!sessao.token) { showLogin(); return; }
+  const categoriaId = document.getElementById("changeCategorySelect").value;
+  const motivo = document.getElementById("changeCategoryReason").value.trim();
+  if (!categoriaId || motivo.length < 3) {
+    notificar("warning","DADOS OBRIGATÓRIOS","Selecione a nova categoria e informe o motivo.");
+    return;
+  }
+  if (!(await confirmarAcaoModal_("A troca será registrada no histórico. Se houver diferença a pagar, a categoria só será alterada depois que a InfinitePay confirmar o complemento. O pagamento original será preservado.",{titulo:"Confirmar troca de categoria",confirmarTexto:"CONFIRMAR TROCA"}))) return;
+  const btn = document.getElementById("applyCategoryChangeAction");
+  const original = btn.textContent;
+  btn.disabled = true; btn.textContent = "PROCESSANDO...";
+  try {
+    const id = valor(inscricaoAtual,"numeroInscricao","numero");
+    const atualizado = await apiPost("trocarCategoriaPaga",{
+      token:sessao.token, evento:inscricaoAtual.evento || EVENTO_ATUAL, id, categoriaId, motivo
+    });
+    inscricaoAtual = atualizado;
+    preencherDetalhes(atualizado);
+    document.getElementById("changeCategoryPanel").hidden = true;
+    const ultima = Array.isArray(atualizado.historicoTrocasCategoria) ? atualizado.historicoTrocasCategoria[0] : null;
+    if (ultima && String(ultima.status).toUpperCase() === "PENDENTE") {
+      notificar("success","COMPLEMENTO GERADO","O checkout complementar está disponível no histórico. A categoria será atualizada após a confirmação do pagamento.");
+    } else {
+      notificar("success","CATEGORIA ATUALIZADA","A troca foi registrada sem cobrança adicional. O valor já pago foi preservado.");
+    }
+    await carregarInscricoes();
+    await carregarDashboard();
+  } catch(e) {
+    notificar("error","ERRO NA TROCA DE CATEGORIA",e.message || "Não foi possível concluir a troca.");
+  } finally {
+    btn.textContent = original;
+    btn.disabled = false;
+  }
+});
+
 document.getElementById("discountAction")?.addEventListener("click", () => {
   if (!inscricaoAtual) return;
   document.getElementById("discountPanel").hidden = false;
