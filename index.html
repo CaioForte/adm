@@ -1462,10 +1462,14 @@
             </select>
           </label>
           <label>ESTADO (UF)
-            <input id="editEstado" type="text" maxlength="2" autocomplete="address-level1">
+            <select id="editEstado">
+              <option value="">Selecione o estado</option>
+            </select>
           </label>
           <label>CIDADE
-            <input id="editCidade" type="text" maxlength="120" autocomplete="address-level2">
+            <select id="editCidade" disabled>
+              <option value="">Selecione primeiro o estado</option>
+            </select>
           </label>
           <label>PCD
             <input id="editPcd" type="text" maxlength="80">
