@@ -5850,13 +5850,25 @@ const fileUpload =
 function resetarPaineisDetalhes_() {
   const editPanel = document.getElementById("editPanel");
   const discountPanel = document.getElementById("discountPanel");
+  const changeCategoryPanel = document.getElementById("changeCategoryPanel");
   const editAction = document.getElementById("editAction");
   const discountAction = document.getElementById("discountAction");
+  const changeCategoryAction = document.getElementById("changeCategoryAction");
 
   if (editPanel) editPanel.hidden = true;
   if (discountPanel) discountPanel.hidden = true;
+  if (changeCategoryPanel) changeCategoryPanel.hidden = true;
   if (editAction) editAction.disabled = false;
   if (discountAction) discountAction.disabled = false;
+  if (changeCategoryAction) changeCategoryAction.disabled = false;
+
+  // Não reaproveita seleção nem motivo de uma inscrição anterior.
+  const categorySelect = document.getElementById("changeCategorySelect");
+  const categoryReason = document.getElementById("changeCategoryReason");
+  const applyCategoryChange = document.getElementById("applyCategoryChangeAction");
+  if (categorySelect) categorySelect.value = "";
+  if (categoryReason) categoryReason.value = "";
+  if (applyCategoryChange) applyCategoryChange.disabled = true;
 }
 
 function abrirModalDetalhes() {
@@ -7481,7 +7493,7 @@ function abrirPainelTrocaCategoria_() {
     const label = percurso && percurso !== "—" ? c.nome + " · " + percurso : c.nome;
     return '<option value="' + esc(c.id) + '">' + esc(label) + '</option>';
   }).join("");
-  document.getElementById("changeCategoryInfo").textContent = "O cálculo usará o lote original da inscrição. Se a nova categoria custar mais, será gerado um checkout complementar. Se custar igual ou menos, não haverá nova cobrança nem reembolso.";
+  document.getElementById("changeCategoryInfo").textContent = "A categoria será alterada sem modificar o financeiro. O valor já pago, o status e todo o histórico financeiro serão mantidos, sem cobrança ou reembolso.";
   document.getElementById("changeCategoryPanel").hidden = false;
   document.getElementById("changeCategoryAction").disabled = true;
   document.getElementById("applyCategoryChangeAction").disabled = true;
