@@ -1619,7 +1619,7 @@ function render() {
         <td>${esc(x.cpf)}</td>
 
         <td>
-          ${esc(x.categoria)}
+          ${esc(rotuloCategoriaComPercurso_(x.categoria))}
         </td>
 
         <td>
@@ -3091,6 +3091,18 @@ function categoriaCadastroSelecionada_() {
   return categoriasConfig.find(c => c.nome === nome) || null;
 }
 
+function nomePercursoCategoria_(categoriaOuNome) {
+  const categoria = typeof categoriaOuNome === "string" ? categoriasConfig.find(c => c.nome === categoriaOuNome) : categoriaOuNome;
+  if (!categoria?.percursoId) return "";
+  return percursosConfig.find(p => String(p.id) === String(categoria.percursoId))?.nome || "";
+}
+
+function rotuloCategoriaComPercurso_(nome) {
+  const categoria = categoriasConfig.find(c => c.nome === String(nome || ""));
+  const percurso = nomePercursoCategoria_(categoria);
+  return percurso ? `${nome} - ${percurso}` : String(nome || "—");
+}
+
 function cadastroEhDupla_() {
   return String(categoriaCadastroSelecionada_()?.tipoParticipacao || "INDIVIDUAL").toUpperCase() === "DUPLA";
 }
@@ -3458,6 +3470,8 @@ function preencherSelectCategorias_(id, selecionada = "") {
   select.innerHTML = '<option value="">Selecione a categoria</option>' +
     disponiveis.map(c => {
       let rotulo = c.nome;
+      const percursoNome = nomePercursoCategoria_(c);
+      if (percursoNome) rotulo += ` - ${percursoNome}`;
       if (lote) {
         const valor = obterPrecoCategoriaNoLote_(lote, c);
         rotulo += ` — R$ ${Number(valor || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -5970,6 +5984,11 @@ function preencherDetalhes(x) {
     .getElementById("dCategoria")
     .textContent =
       valor(x, "categoria");
+
+  const categoriaDetalhe = valor(x, "categoria");
+  const percursoDetalhe = nomePercursoCategoria_(categoriaDetalhe);
+  const campoPercurso = document.getElementById("dPercurso");
+  if (campoPercurso) campoPercurso.textContent = percursoDetalhe || "—";
 
  const nascimento =
   valor(
