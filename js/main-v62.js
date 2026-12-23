@@ -49,6 +49,21 @@ function nome_() {
    ELEMENTOS
    ===================================================== */
 
+
+/* MODAL GLOBAL PADRONIZADO DE CONFIRMAÇÃO */
+function confirmarAcaoModal_(mensagem, opcoes = {}) {
+  return new Promise(resolve => {
+    let modal=document.getElementById("globalConfirmModal");
+    if(!modal){modal=document.createElement("div");modal.id="globalConfirmModal";modal.className="modal-backdrop confirm-modal-backdrop";modal.hidden=true;
+      modal.innerHTML=`<section class="detail-modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="globalConfirmTitle" aria-describedby="globalConfirmMessage"><div class="confirm-modal-icon" id="globalConfirmIcon">?</div><div class="confirm-modal-copy"><span class="confirm-modal-kicker">CONFIRMAÇÃO</span><h2 id="globalConfirmTitle">Confirmar ação</h2><p id="globalConfirmMessage"></p></div><div class="modal-actions confirm-modal-actions"><button type="button" class="modal-secondary" id="globalConfirmCancel">CANCELAR</button><button type="button" class="modal-primary" id="globalConfirmAccept">CONFIRMAR</button></div></section>`;document.body.appendChild(modal);}
+    const title=modal.querySelector("#globalConfirmTitle"),message=modal.querySelector("#globalConfirmMessage"),icon=modal.querySelector("#globalConfirmIcon"),cancel=modal.querySelector("#globalConfirmCancel"),accept=modal.querySelector("#globalConfirmAccept");
+    title.textContent=opcoes.titulo||"Confirmar ação";message.textContent=mensagem||"Deseja continuar?";accept.textContent=opcoes.confirmarTexto||"CONFIRMAR";accept.classList.toggle("modal-danger",opcoes.perigo===true);icon.classList.toggle("is-danger",opcoes.perigo===true);icon.textContent=opcoes.perigo===true?"!":"?";
+    modal.hidden=false;document.body.classList.add("modal-open");let done=false;
+    const finish=result=>{if(done)return;done=true;modal.hidden=true;document.body.classList.remove("modal-open");cancel.removeEventListener("click",no);accept.removeEventListener("click",yes);modal.removeEventListener("click",outside);document.removeEventListener("keydown",key);resolve(result);};
+    const no=()=>finish(false),yes=()=>finish(true),outside=e=>{if(e.target===modal)no();},key=e=>{if(e.key==="Escape")no();};
+    cancel.addEventListener("click",no);accept.addEventListener("click",yes);modal.addEventListener("click",outside);document.addEventListener("keydown",key);cancel.focus();
+  });
+}
 const login =
   document.getElementById("login");
 
@@ -3769,7 +3784,7 @@ async function enviarArquivoGpxPercurso_() {
 }
 async function removerArquivoGpxPercurso_() {
   const percursoId=percursoEditandoId,session=getSession();if(!session?.token||!percursoId)return;
-  if(!confirm("Deseja remover o arquivo GPX deste percurso?"))return;
+  if (!(await confirmarAcaoModal_("Deseja remover o arquivo GPX deste percurso?",{titulo:"Remover arquivo GPX",perigo:true,confirmarTexto:"REMOVER"}))) return;
   const button=document.getElementById("removeRouteGpx"),feedback=document.getElementById("routeGpxFeedback");button.disabled=true;
   try{
     const response=await fetch(WORKER_API_URL+"/admin/routes/gpx",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:session.token,evento:EVENTO_ATUAL,routeId:percursoId,action:"remove"})});
@@ -6815,7 +6830,7 @@ async function confirmarInscricaoPagaPeloAdm_() {
   const aviso = faltantes.length
     ? "\\n\\nAtenção: o cadastro está incompleto (" + faltantes.join(", ") + "). A inscrição será confirmada mesmo assim."
     : "";
-  if (!window.confirm("Confirma a inscrição mesmo com pagamento já registrado?" + aviso)) return;
+  if (!(await confirmarAcaoModal_("Confirma a inscrição mesmo com pagamento já registrado?" + aviso,{titulo:"Confirmar inscrição paga",confirmarTexto:"CONFIRMAR INSCRIÇÃO"}))) return;
 
   const sessao = getSession();
   if (!sessao?.token) {
@@ -7443,7 +7458,7 @@ document.getElementById("applyDiscountAction")?.addEventListener("click", async 
     notificar("warning","MOTIVO OBRIGATÓRIO","Informe o motivo para conceder o desconto.");
     return;
   }
-  if (!confirm("Confirmar o desconto? O checkout anterior será substituído e um novo link de pagamento será gerado.")) return;
+  if (!(await confirmarAcaoModal_("Confirmar o desconto? O checkout anterior será substituído e um novo link de pagamento será gerado.",{titulo:"Aplicar desconto",confirmarTexto:"APLICAR DESCONTO"}))) return;
   const btn = document.getElementById("applyDiscountAction");
   const textoOriginal = btn.textContent;
   btn.disabled = true;
@@ -7555,8 +7570,8 @@ async function salvarEdicaoInscricao_(gerarNovoCheckout = false) {
 }
 
 document.getElementById("saveEditAction")?.addEventListener("click", () => salvarEdicaoInscricao_(false));
-document.getElementById("saveEditAndCheckoutAction")?.addEventListener("click", () => {
-  if (!confirm("Confirma corrigir os dados e gerar um novo checkout? O link anterior deixará de ser reconhecido pelo sistema. Depois, peça à pessoa para consultar o CPF no site.")) return;
+document.getElementById("saveEditAndCheckoutAction")?.addEventListener("click", async () => {
+  if (!(await confirmarAcaoModal_("Confirma corrigir os dados e gerar um novo checkout? O link anterior deixará de ser reconhecido pelo sistema. Depois, peça à pessoa para consultar o CPF no site.",{titulo:"Corrigir cadastro e gerar checkout",confirmarTexto:"GERAR NOVO CHECKOUT"}))) return;
   salvarEdicaoInscricao_(true);
 });
 
@@ -9096,7 +9111,7 @@ function fecharModalEvento_() {
 
 async function alterarStatusEvento_(id, ativo) {
   const acao = ativo ? "ativar" : "desativar";
-  if (!confirm(`Deseja ${acao} este evento? Isso não apaga inscrições nem dados.`)) return;
+  if (!(await confirmarAcaoModal_(`Deseja ${acao} este evento? Isso não apaga inscrições nem dados.`,{titulo:`${acao[0].toUpperCase()+acao.slice(1)} evento`,confirmarTexto:acao.toUpperCase(),perigo:!ativo}))) return;
   try { await apiPost("statusEvento", { token: getSession().token, id, ativo }); await carregarEventosAdmin_(); notificar("success", "EVENTO ATUALIZADO", `Evento ${ativo ? "ativado" : "desativado"}.`); }
   catch (e) { notificar("error", "NÃO FOI POSSÍVEL ATUALIZAR", e.message); }
 }
@@ -10063,7 +10078,7 @@ document.getElementById("sponsorshipTableBody")?.addEventListener("click", async
   }
   if (del) {
     const p = patrocinios.find(x => x.id === del.dataset.sponsorDelete);
-    if (!p || !confirm(`Excluir o recebimento de ${p.patrocinador} no valor de ${moeda(p.valor)}?`)) return;
+    if (!p || !(await confirmarAcaoModal_(`Excluir o recebimento de ${p.patrocinador} no valor de ${moeda(p.valor)}?`,{titulo:"Excluir recebimento",perigo:true,confirmarTexto:"EXCLUIR"}))) return;
     try {
       await apiPost("excluirPatrocinio", {token:getSession()?.token, evento:EVENTO_ATUAL, id:p.id});
       await carregarPatrocinios_();
@@ -10211,7 +10226,7 @@ document.getElementById("checklistsRows")?.addEventListener("click", async e => 
     const id = Number(status.dataset.checklistStatus);
     const novoStatus = status.dataset.status;
     const acao = novoStatus === "archived" ? "arquivar" : "reativar";
-    if (!confirm(`Deseja ${acao} este checklist? ${novoStatus === "archived" ? "Ele ficará disponível somente para consulta futura." : "Ele voltará a ficar disponível para gerenciamento."}`)) return;
+    if (!(await confirmarAcaoModal_(`Deseja ${acao} este checklist? ${novoStatus === "archived" ? "Ele ficará disponível somente para consulta futura." : "Ele voltará a ficar disponível para gerenciamento."}`,{titulo:`${acao[0].toUpperCase()+acao.slice(1)} checklist`,confirmarTexto:acao.toUpperCase(),perigo:novoStatus==="archived"}))) return;
     try {
       await apiPost("statusChecklist",{token:session.token,evento:EVENTO_ATUAL,checklist_id:id,status:novoStatus});
       await carregarChecklistsAdmin_();
@@ -10403,7 +10418,7 @@ document.getElementById("runAttachmentReconciliation")?.addEventListener("click"
   const session = getSession();
   if (!session?.token) return notificar("warning", "SESSÃO EXPIRADA", "Faça login novamente.");
   if (!EVENTO_ATUAL) return notificar("warning", "SELECIONE UM EVENTO", "Escolha o evento que deseja verificar.");
-  if (!confirm(`Executar a conferência somente leitura dos anexos do evento ${EVENTO_ATUAL}? Nenhum arquivo será alterado.`)) return;
+  if (!(await confirmarAcaoModal_(`Executar a conferência somente leitura dos anexos do evento ${EVENTO_ATUAL}? Nenhum arquivo será alterado.`,{titulo:"Conferir integridade dos anexos",confirmarTexto:"INICIAR CONFERÊNCIA"}))) return;
   const status = document.getElementById("attachmentReconciliationStatus");
   const result = document.getElementById("attachmentReconciliationResult");
   button.disabled = true;
