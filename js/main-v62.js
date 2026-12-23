@@ -6828,7 +6828,7 @@ async function confirmarInscricaoPagaPeloAdm_() {
   ];
   const faltantes = campos.filter(([_, value]) => !String(value || "").trim()).map(([nome]) => nome);
   const aviso = faltantes.length
-    ? "\\n\\nAtenção: o cadastro está incompleto (" + faltantes.join(", ") + "). A inscrição será confirmada mesmo assim."
+    ? "\\n\\nAtenção: ainda faltam estes dados no cadastro: " + faltantes.join(", ") + ". A confirmação não preencherá essas informações."
     : "";
   if (!(await confirmarAcaoModal_("O pagamento já está registrado. Ao continuar, esta inscrição passará para o status CONFIRMADA." + aviso,{titulo:"Confirmar inscrição paga",confirmarTexto:"CONFIRMAR INSCRIÇÃO"}))) return;
 
