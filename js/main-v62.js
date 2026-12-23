@@ -6172,44 +6172,10 @@ document
     }
   }
 
-  const validateBtn =
-    document.getElementById("validateAction");
-
-  if (validateBtn) {
-    const pago =
-      String(pag).trim().toLowerCase() === "pago";
-
-    const confirmado =
-      String(stat).trim().toLowerCase() === "confirmado";
-
-    const arquivos =
-      Array.isArray(x.arquivos)
-        ? x.arquivos
-        : (Array.isArray(x.documentos) ? x.documentos : []);
-
-    const temComprovante = arquivos.length > 0;
-
-    validateBtn.disabled =
-      confirmado || !pago || !temComprovante;
-
-    validateBtn.textContent =
-      confirmado
-        ? "INSCRIÇÃO VALIDADA ✓"
-        : "VALIDAR INSCRIÇÃO";
-
-    validateBtn.title =
-      confirmado
-        ? "Esta inscrição já está confirmada."
-        : !pago
-          ? "A inscrição só pode ser validada quando o pagamento estiver como Pago."
-          : !temComprovante
-            ? "Anexe pelo menos um comprovante antes de validar a inscrição."
-            : "Pagamento e comprovante identificados. Clique para confirmar a inscrição.";
-  }
 
   // ALTERAR STATUS só fica disponível para inscrições já
-  // Confirmadas ou Canceladas. Inscrições Pendentes seguem
-  // o fluxo de pagamento + comprovante + validação.
+  // Confirmadas ou Canceladas. Inscrições Pendentes permanecem assim
+  // até que pagamento e dados obrigatórios estejam regularizados.
   const statusBtn = document.getElementById("statusAction");
   if (statusBtn) {
     const statusNormalizado = String(stat).trim().toLowerCase();
@@ -7505,97 +7471,6 @@ document.getElementById("saveEditAndCheckoutAction")?.addEventListener("click", 
   if (!confirm("Confirma corrigir os dados e gerar um novo checkout? O link anterior deixará de ser reconhecido pelo sistema. Depois, peça à pessoa para consultar o CPF no site.")) return;
   salvarEdicaoInscricao_(true);
 });
-
-/* =====================================================
-   VALIDAR INSCRIÇÃO
-   ===================================================== */
-
-document
-  .getElementById("validateAction")
-  .onclick = async () => {
-
-    if (!inscricaoAtual) return;
-
-    const s = getSession();
-    if (!s?.token) {
-      showLogin();
-      return;
-    }
-
-    const pagamento = String(
-      inscricaoAtual.pagamento || ""
-    ).trim().toLowerCase();
-
-    if (pagamento !== "pago") {
-      notificar(
-        "warning",
-        "PAGAMENTO PENDENTE",
-        "A inscrição só pode ser validada quando o pagamento estiver como Pago."
-      );
-      return;
-    }
-
-    const arquivos =
-      Array.isArray(inscricaoAtual.arquivos)
-        ? inscricaoAtual.arquivos
-        : (Array.isArray(inscricaoAtual.documentos) ? inscricaoAtual.documentos : []);
-
-    if (!arquivos.length) {
-      notificar(
-        "warning",
-        "COMPROVANTE NECESSÁRIO",
-        "Anexe pelo menos um comprovante antes de validar a inscrição."
-      );
-      return;
-    }
-
-    const btn = document.getElementById("validateAction");
-    const old = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "VALIDANDO...";
-
-    try {
-
-      const id = valor(
-        inscricaoAtual,
-        "numeroInscricao",
-        "numero"
-      );
-
-      const resultado = await apiPost(
-        "validarInscricao",
-        {
-          token: s.token,
-          id
-        }
-      );
-
-      inscricaoAtual = resultado;
-      preencherDetalhes(resultado);
-
-      notificar(
-        "success",
-        "INSCRIÇÃO VALIDADA ✓",
-        `A inscrição #${String(id).padStart(3, "0")} foi confirmada porque o pagamento está como Pago.`
-      );
-
-      await carregarInscricoes();
-      await carregarDashboard();
-
-    } catch (e) {
-
-      notificar(
-        "error",
-        "ERRO NA VALIDAÇÃO",
-        e.message || "Não foi possível validar a inscrição."
-      );
-
-    } finally {
-      btn.disabled = false;
-      btn.textContent = old;
-    }
-  };
-
 
 /* =====================================================
    ENVIO DE COMPROVANTE PELO MODAL DE PAGAMENTOS
