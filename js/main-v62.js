@@ -7508,8 +7508,19 @@ document.getElementById("applyCategoryChangeAction")?.addEventListener("click", 
   if (!sessao.token) { showLogin(); return; }
   const categoriaId = document.getElementById("changeCategorySelect").value;
   const motivo = document.getElementById("changeCategoryReason").value.trim();
-  if (!categoriaId || motivo.length < 3) {
-    notificar("warning","DADOS OBRIGATÓRIOS","Selecione a nova categoria e informe o motivo.");
+  if (!motivo) {
+    notificar("warning","MOTIVO OBRIGATÓRIO","Preencha o motivo da troca de categoria antes de confirmar.");
+    document.getElementById("changeCategoryReason")?.focus();
+    return;
+  }
+  if (motivo.length < 3) {
+    notificar("warning","MOTIVO INCOMPLETO","Informe um motivo com pelo menos 3 caracteres.");
+    document.getElementById("changeCategoryReason")?.focus();
+    return;
+  }
+  if (!categoriaId) {
+    notificar("warning","CATEGORIA OBRIGATÓRIA","Selecione a nova categoria antes de confirmar.");
+    document.getElementById("changeCategorySelect")?.focus();
     return;
   }
   if (!(await confirmarAcaoModal_("A categoria será alterada imediatamente. O valor já pago, o status e todo o histórico financeiro serão mantidos, sem cobrança ou reembolso.",{titulo:"Confirmar troca de categoria",confirmarTexto:"CONFIRMAR TROCA"}))) return;
