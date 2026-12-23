@@ -7375,6 +7375,15 @@ function abrirEdicao() {
   const editCortesia = document.getElementById("editCortesia");
   const editCortesiaAviso = document.getElementById("editCortesiaAviso");
   const inscricaoPaga = String(inscricaoAtual.pagamento || "").toUpperCase() === "PAGO";
+  const editCategoria = document.getElementById("editCategoria");
+  const editCategoriaAviso = document.getElementById("editCategoriaAviso");
+  editCategoria.disabled = inscricaoPaga;
+  if (editCategoriaAviso) {
+    editCategoriaAviso.textContent = inscricaoPaga
+      ? "Inscrição paga: a categoria não pode ser alterada pela edição comum. Os demais dados continuam disponíveis para correção."
+      : "";
+    editCategoriaAviso.hidden = !inscricaoPaga;
+  }
   editCortesia.checked = Boolean(inscricaoAtual.cortesia);
   editCortesia.disabled = inscricaoPaga;
   editCortesiaAviso.textContent = inscricaoPaga
