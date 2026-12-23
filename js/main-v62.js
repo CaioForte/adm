@@ -7512,7 +7512,7 @@ document.getElementById("applyCategoryChangeAction")?.addEventListener("click", 
     notificar("warning","DADOS OBRIGATÓRIOS","Selecione a nova categoria e informe o motivo.");
     return;
   }
-  if (!(await confirmarAcaoModal_("A troca será registrada no histórico. Se houver diferença a pagar, a categoria só será alterada depois que a InfinitePay confirmar o complemento. O pagamento original será preservado.",{titulo:"Confirmar troca de categoria",confirmarTexto:"CONFIRMAR TROCA"}))) return;
+  if (!(await confirmarAcaoModal_("A categoria será alterada imediatamente. O valor já pago, o status e todo o histórico financeiro serão mantidos, sem cobrança ou reembolso.",{titulo:"Confirmar troca de categoria",confirmarTexto:"CONFIRMAR TROCA"}))) return;
   const btn = document.getElementById("applyCategoryChangeAction");
   const original = btn.textContent;
   btn.disabled = true; btn.textContent = "PROCESSANDO...";
@@ -7524,12 +7524,7 @@ document.getElementById("applyCategoryChangeAction")?.addEventListener("click", 
     inscricaoAtual = atualizado;
     preencherDetalhes(atualizado);
     document.getElementById("changeCategoryPanel").hidden = true;
-    const ultima = Array.isArray(atualizado.historicoTrocasCategoria) ? atualizado.historicoTrocasCategoria[0] : null;
-    if (ultima && String(ultima.status).toUpperCase() === "PENDENTE") {
-      notificar("success","COMPLEMENTO GERADO","O checkout complementar está disponível no histórico. A categoria será atualizada após a confirmação do pagamento.");
-    } else {
-      notificar("success","CATEGORIA ATUALIZADA","A troca foi registrada sem cobrança adicional. O valor já pago foi preservado.");
-    }
+    notificar("success","CATEGORIA ATUALIZADA","A categoria foi alterada. O valor já pago e o histórico financeiro foram preservados.");
     await carregarInscricoes();
     await carregarDashboard();
   } catch(e) {
