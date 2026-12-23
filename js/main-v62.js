@@ -414,6 +414,17 @@ async function apiPost(
     return j.dados;
   }
 
+  if (action === "confirmarInscricaoPaga") {
+    const r = await fetch(`${WORKER_API_URL}/admin/registration-confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const result = await r.json();
+    if (!r.ok || !result.sucesso) throw Error(result.mensagem || "Não foi possível confirmar a inscrição.");
+    return result.dados;
+  }
+
   if (action === "alterarPagamento") {
     const r = await fetch(`${WORKER_API_URL}/admin/registration-payment`, {
       method: "POST",
@@ -6173,9 +6184,30 @@ document
   }
 
 
+  // Confirmação administrativa: pagamento precisa estar PAGO, mas
+  // dados cadastrais incompletos não bloqueiam a decisão do operador.
+  const confirmPaidBtn = document.getElementById("confirmPaidAction");
+  const cadastroIncompletoAviso = document.getElementById("confirmPaidWarning");
+  const pagamentoPago = String(pag).trim().toUpperCase() === "PAGO";
+  const inscricaoPendente = String(stat).trim().toLowerCase() === "pendente";
+  const camposFaltantes = [];
+  if (!String(valor(x, "email") === "—" ? "" : valor(x, "email")).trim()) camposFaltantes.push("e-mail");
+  if (!String(valor(x, "dataNascimento", "nascimento") === "—" ? "" : valor(x, "dataNascimento", "nascimento")).trim()) camposFaltantes.push("data de nascimento");
+  if (!String(valor(x, "sexo") === "—" ? "" : valor(x, "sexo")).trim()) camposFaltantes.push("sexo");
+  if (!String(valor(x, "telefone", "whatsapp") === "—" ? "" : valor(x, "telefone", "whatsapp")).trim()) camposFaltantes.push("telefone");
+  if (!String(valor(x, "estado") === "—" ? "" : valor(x, "estado")).trim()) camposFaltantes.push("estado");
+  if (!String(valor(x, "cidade") === "—" ? "" : valor(x, "cidade")).trim()) camposFaltantes.push("cidade");
+  const podeConfirmarPago = pagamentoPago && inscricaoPendente;
+  if (confirmPaidBtn) confirmPaidBtn.hidden = !podeConfirmarPago;
+  if (cadastroIncompletoAviso) {
+    cadastroIncompletoAviso.hidden = !(podeConfirmarPago && camposFaltantes.length);
+    cadastroIncompletoAviso.textContent = camposFaltantes.length
+      ? "Atenção: esta inscrição poderá ser confirmada mesmo com cadastro incompleto. Dados ausentes: " + camposFaltantes.join(", ") + "."
+      : "";
+  }
+
   // ALTERAR STATUS só fica disponível para inscrições já
-  // Confirmadas ou Canceladas. Inscrições Pendentes permanecem assim
-  // até que pagamento e dados obrigatórios estejam regularizados.
+  // Confirmadas ou Canceladas.
   const statusBtn = document.getElementById("statusAction");
   if (statusBtn) {
     const statusNormalizado = String(stat).trim().toLowerCase();
@@ -6737,6 +6769,14 @@ document.addEventListener('click', async (event) => {
   const target = event.target;
   const paymentButton = target && target.closest ? target.closest('#paymentAction') : null;
   const statusButton = target && target.closest ? target.closest('#statusAction') : null;
+  const confirmPaidButton = target && target.closest ? target.closest('#confirmPaidAction') : null;
+
+  if (confirmPaidButton) {
+    event.preventDefault();
+    event.stopPropagation();
+    await confirmarInscricaoPagaPeloAdm_();
+    return;
+  }
 
   if (paymentButton) {
     event.preventDefault();
@@ -6751,6 +6791,54 @@ document.addEventListener('click', async (event) => {
     await abrirAlteracaoStatusDetalhes();
   }
 });
+
+async function confirmarInscricaoPagaPeloAdm_() {
+  if (!inscricaoAtual) {
+    notificar("warning", "INSCRIÇÃO NÃO CARREGADA", "Abra os detalhes da inscrição novamente.");
+    return;
+  }
+  const pagamentoAtual = String(inscricaoAtual.pagamento || "").trim().toUpperCase();
+  const statusAtual = String(inscricaoAtual.statusInscricao || inscricaoAtual.status || "").trim().toLowerCase();
+  if (pagamentoAtual !== "PAGO" || statusAtual !== "pendente") {
+    notificar("warning", "AÇÃO NÃO DISPONÍVEL", "A confirmação manual exige pagamento PAGO e inscrição PENDENTE.");
+    return;
+  }
+  const campos = [
+    ["e-mail", inscricaoAtual.email],
+    ["data de nascimento", inscricaoAtual.dataNascimento || inscricaoAtual.nascimento],
+    ["sexo", inscricaoAtual.sexo],
+    ["telefone", inscricaoAtual.telefone || inscricaoAtual.whatsapp],
+    ["estado", inscricaoAtual.estado],
+    ["cidade", inscricaoAtual.cidade]
+  ];
+  const faltantes = campos.filter(([_, value]) => !String(value || "").trim()).map(([nome]) => nome);
+  const aviso = faltantes.length
+    ? "\\n\\nAtenção: o cadastro está incompleto (" + faltantes.join(", ") + "). A inscrição será confirmada mesmo assim."
+    : "";
+  if (!window.confirm("Confirma a inscrição mesmo com pagamento já registrado?" + aviso)) return;
+
+  const sessao = getSession();
+  if (!sessao?.token) {
+    showLogin();
+    return;
+  }
+  const id = valor(inscricaoAtual, "numeroInscricao", "numero");
+  try {
+    await apiPost("confirmarInscricaoPaga", {
+      token: sessao.token,
+      evento: EVENTO_ATUAL,
+      id
+    });
+    const atualizada = await apiGet("inscricao", { evento: EVENTO_ATUAL, token: sessao.token, id });
+    inscricaoAtual = atualizada;
+    preencherDetalhes(atualizada);
+    notificar("success", "INSCRIÇÃO CONFIRMADA", "A inscrição foi confirmada pelo ADM.");
+    await carregarInscricoes();
+    await carregarDashboard();
+  } catch (erro) {
+    notificar("error", "NÃO FOI POSSÍVEL CONFIRMAR", erro.message || "Erro ao confirmar a inscrição.");
+  }
+}
 
 async function abrirAlteracaoStatusDetalhes() {
   if (!inscricaoAtual) {
