@@ -5523,6 +5523,58 @@ async function inicializarEstadoCidadeCadastroAdmin_() {
 
 inicializarEstadoCidadeCadastroAdmin_();
 
+// EDIÇÃO DE INSCRIÇÃO: mantém os mesmos seletores dependentes do cadastro manual.
+let requisicaoCidadesEdicao_ = 0;
+async function carregarCidadesEdicao_(uf, cidadeSelecionada = "") {
+  const cidadeSelect = document.getElementById("editCidade");
+  const requisicaoAtual = ++requisicaoCidadesEdicao_;
+  cidadeSelect.disabled = true;
+  cidadeSelect.innerHTML = '<option value="">Carregando cidades...</option>';
+
+  if (!uf) {
+    cidadeSelect.innerHTML = '<option value="">Selecione primeiro o estado</option>';
+    return;
+  }
+
+  try {
+    const resposta = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${encodeURIComponent(uf)}/municipios`);
+    if (!resposta.ok) throw new Error(`IBGE respondeu HTTP ${resposta.status}`);
+    const cidades = await resposta.json();
+    if (!Array.isArray(cidades)) throw new Error("Resposta inválida da API do IBGE");
+    if (requisicaoAtual !== requisicaoCidadesEdicao_) return;
+
+    cidadeSelect.innerHTML = '<option value="">Selecione a cidade</option>';
+    cidades
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"))
+      .forEach(item => {
+        if (!item?.nome) return;
+        const option = document.createElement("option");
+        option.value = item.nome;
+        option.textContent = item.nome;
+        cidadeSelect.appendChild(option);
+      });
+
+    // Preserva a cidade já cadastrada, mesmo se não vier na lista do IBGE.
+    if (cidadeSelecionada && !Array.from(cidadeSelect.options).some(o => o.value === cidadeSelecionada)) {
+      const option = document.createElement("option");
+      option.value = cidadeSelecionada;
+      option.textContent = cidadeSelecionada;
+      cidadeSelect.appendChild(option);
+    }
+    cidadeSelect.value = cidadeSelecionada || "";
+    cidadeSelect.disabled = false;
+  } catch (erro) {
+    if (requisicaoAtual !== requisicaoCidadesEdicao_) return;
+    console.error("Erro ao carregar cidades da edição:", erro);
+    cidadeSelect.innerHTML = '<option value="">Não foi possível carregar as cidades</option>';
+    cidadeSelect.disabled = true;
+  }
+}
+
+document.getElementById("editEstado")?.addEventListener("change", () => {
+  carregarCidadesEdicao_(document.getElementById("editEstado").value, "");
+});
+
 function inicializarEstadoCidadeDuplaCadastro_() {
   const estadoBase = document.getElementById("newEstado");
   const estado = document.getElementById("newEstado2");
@@ -7234,8 +7286,12 @@ function abrirEdicao() {
   document.getElementById("editDataNascimento").value =
     /^\d{4}-\d{2}-\d{2}$/.test(dataNascimento) ? dataNascimento : "";
   document.getElementById("editSexo").value = String(inscricaoAtual.sexo || "").toUpperCase();
-  document.getElementById("editEstado").value = String(inscricaoAtual.estado || "").toUpperCase();
-  document.getElementById("editCidade").value = inscricaoAtual.cidade || "";
+  const estadoEdicao = document.getElementById("editEstado");
+  const estadoCadastro = document.getElementById("newEstado");
+  // Reaproveita a lista oficial de UFs já carregada no cadastro manual.
+  if (estadoCadastro?.options?.length) estadoEdicao.innerHTML = estadoCadastro.innerHTML;
+  estadoEdicao.value = String(inscricaoAtual.estado || "").toUpperCase();
+  carregarCidadesEdicao_(estadoEdicao.value, inscricaoAtual.cidade || "");
   document.getElementById("editPcd").value = inscricaoAtual.pcd || "";
   document.getElementById("editEquipe").value = inscricaoAtual.equipe || "";
 
