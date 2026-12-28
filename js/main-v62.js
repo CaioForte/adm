@@ -9215,6 +9215,10 @@ function abrirModalEvento_(id = null) {
   const code = document.getElementById("eventCode");
   code.disabled = Boolean(eventoEmEdicao_);
   document.getElementById("eventName").value = eventoEmEdicao_?.name || "";
+  document.getElementById("eventRegistrationLimit").value = eventoEmEdicao_?.max_registrations ?? "";
+  const categoryLimits = document.getElementById("eventCategoryLimits");
+  const categories = Array.isArray(eventoEmEdicao_?.category_limits) ? eventoEmEdicao_.category_limits : [];
+  categoryLimits.innerHTML = categories.length ? categories.map(function(c) { return '<label class="registration-field" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,180px);align-items:center;gap:12px;padding:10px 12px;border:1px solid #e1e7e3;border-radius:10px;margin-top:8px"><span>' + escUser(c.name) + '</span><input type="number" min="1" max="1000000" step="1" data-category-limit="' + escUser(c.id) + '" value="' + (c.max_registrations ?? "") + '" placeholder="Ilimitado" aria-label="Limite de atletas para ' + escUser(c.name) + '"></label>'; }).join("") : '<p class="event-hint">Nenhuma categoria ativa cadastrada. Cadastre as categorias primeiro e depois edite este evento para definir os limites individuais.</p>';
   code.value = eventoEmEdicao_?.id || "";
   document.getElementById("eventType").value = eventoEmEdicao_?.type || "";
   document.getElementById("eventStartDate").value = eventoEmEdicao_?.start_date ? String(eventoEmEdicao_.start_date).replace(" ", "T").slice(0,16) : "";
@@ -9263,7 +9267,9 @@ eventForm_?.addEventListener("submit", async e => {
     dataEvento: document.getElementById("eventDate").value,
     mapsUrl: document.getElementById("eventMapsUrl").value.trim(),
     whatsappGroupUrl: document.getElementById("eventWhatsappGroupUrl").value.trim(),
-    numeroInicialPlaca: Number(document.getElementById("eventPlateStart").value)
+    numeroInicialPlaca: Number(document.getElementById("eventPlateStart").value),
+    limiteInscricoes: document.getElementById("eventRegistrationLimit").value,
+    limitesCategorias: Object.fromEntries(Array.from(document.querySelectorAll("[data-category-limit]")).map(input => [input.dataset.categoryLimit, input.value]))
   };
   const botao = document.getElementById("saveEvent"); botao.disabled = true;
   try {
