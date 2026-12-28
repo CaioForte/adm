@@ -38,6 +38,10 @@ test("HTML do ADM carrega o painel JavaScript esperado", () => {
   const html = read("index.html");
   assert.match(html, /js\/main-v62\.js/);
   assert.match(html, /id=["']loginForm["']/);
+  assert.ok(html.includes('id="eventRegistrationLimit"'));
+  assert.ok(html.includes('id="eventCategoryLimits"'));
+  assert.ok(read("js/main-v62.js").includes("limitesCategorias"));
+  assert.ok(read("js/main-v62.js").includes("data-category-limit"));
 });
 
 
