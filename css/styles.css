@@ -4020,3 +4020,36 @@ h1{
 @keyframes kitPickupSpin {
     to { transform: rotate(360deg); }
 }
+
+
+/* Modal de gerenciamento de acesso — campos de senha alinhados */
+#passwordModal .user-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+#passwordModal .user-body > .password-user-info,
+#passwordModal .user-body > .registration-field,
+#passwordModal .user-body > .user-event-option,
+#passwordModal .user-body > .registration-error {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+#passwordModal .registration-field input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: 44px;
+}
+#passwordModal .user-event-option {
+    margin: 0 !important;
+}
+@media (max-width: 600px) {
+    #passwordModal .user-body {
+        padding: 18px 18px 0;
+    }
+    #passwordModal .user-actions {
+        padding: 16px 18px 18px !important;
+    }
+}
