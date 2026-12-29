@@ -35,6 +35,7 @@
 	<button class="nav" data-page="despesas">↘ <span>Despesas</span></button>
     <button class="nav" data-page="patrocinios">★ <span>Patrocínios</span></button>
     <button class="nav" data-page="checklists">☑ <span>Checklists</span></button>
+    <button class="nav" data-page="kits">📦 <span>Retirada de kits</span></button>
     <button class="nav" data-page="anexos">▤ <span>Integridade dos anexos</span></button>
     <button class="nav" data-page="percursos">⌁ <span>Percursos</span></button>
     <button class="nav" data-page="configuracoes">⚙ <span>Configurações</span></button>
@@ -1860,6 +1861,49 @@
 
 </section>
 
+<section class="page" id="kits">
+  <div class="section-head">
+    <div><span>ORGANIZAÇÃO DO EVENTO</span><h2>Retirada de kits</h2><p>Controle individual dos kits entregues a atletas com pagamento confirmado e cortesias.</p></div>
+    <button class="primary small" type="button" id="refreshKitPickups">↻ ATUALIZAR</button>
+  </div>
+  <div class="stats" style="margin:0 0 18px;">
+    <article class="stat"><em>♙</em><small>Atletas liberados</small><b id="kitTotal">0</b></article>
+    <article class="stat"><em>✓</em><small>Kits retirados</small><b id="kitDelivered">0</b></article>
+    <article class="stat"><em>!</em><small>Pendentes</small><b id="kitPending">0</b></article>
+  </div>
+  <div class="toolbar">
+    <input id="kitSearch" placeholder="⌕ Buscar por nome, CPF, placa ou inscrição">
+    <select id="kitStatusFilter"><option value="todos">Todos</option><option value="pendentes">Aguardando retirada</option><option value="retirados">Kit retirado</option></select>
+    <select id="kitCategoryFilter"><option value="todas">Todas as categorias</option></select>
+  </div>
+  <article class="panel table">
+    <table><thead><tr><th>Inscrição</th><th>Placa</th><th>Atleta</th><th>CPF</th><th>Categoria</th><th>Pagamento</th><th>Retirada</th><th>Registro</th></tr></thead>
+      <tbody id="kitPickupsRows"><tr><td colspan="8" class="table-empty">Carregando atletas...</td></tr></tbody>
+    </table>
+  </article>
+</section>
+
+<div id="kitPickupModal" class="modal-backdrop" hidden>
+  <div class="detail-modal" role="dialog" aria-modal="true" aria-labelledby="kitPickupModalTitle" style="max-width:620px;">
+    <div class="modal-head"><div><span>RETIRADA DE KITS</span><h2 id="kitPickupModalTitle">Registrar retirada</h2></div><button type="button" class="modal-close" id="closeKitPickupModal">×</button></div>
+    <div class="registration-body">
+      <div id="kitPickupAthlete" class="panel" style="padding:14px;margin-bottom:16px;"></div>
+      <div id="kitPickupCaptureArea">
+        <label for="kitPickupPhoto" style="display:block;font-weight:800;margin-bottom:8px;">FOTO DE QUEM ESTÁ RECEBENDO *</label>
+        <input id="kitPickupPhoto" type="file" accept="image/*" capture="environment">
+        <small style="display:block;color:var(--muted);margin-top:6px;">A foto é obrigatória e será armazenada de forma privada no Google Drive.</small>
+        <img id="kitPickupPreview" alt="Prévia da foto da retirada" hidden style="display:block;max-width:100%;max-height:320px;object-fit:contain;margin:14px auto;border-radius:12px;">
+      </div>
+      <div id="kitPickupExisting" hidden></div>
+      <div id="kitPickupError" class="registration-error" hidden></div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="modal-secondary" id="cancelKitPickup">FECHAR</button>
+      <button type="button" class="modal-primary" id="confirmKitPickup">CONFIRMAR RETIRADA</button>
+    </div>
+  </div>
+</div>
+
 <section class="page" id="checklists">
   <div class="section-head">
     <div>
@@ -2798,6 +2842,7 @@
 </div>
 </div></section>
 </main>
-<script src="js/main-v62.js?v=20261228-registration-limits-1"></script>
+<script src="js/main-v62.js?v=20261229-kit-pickup-1"></script>
+<script src="js/kit-pickup.js?v=20261229-kit-pickup-1"></script>
 </body>
 </html>
