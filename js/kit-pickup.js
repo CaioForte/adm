@@ -140,7 +140,11 @@ function abrirModalRetiradaKit_(item) {
         <span>Atleta/retirante: ${kitPickupEsc_(item.retiradoPor || item.nome || "—")}</span>
         <span>Registrado por: ${kitPickupEsc_(item.entreguePor || "—")}</span>
         <span>Data e horário: ${kitPickupEsc_(kitPickupDate_(item.entregueEm))}</span>
-        <img id="kitPickupExistingPhoto" alt="Foto de quem recebeu o kit" style="max-width:100%;max-height:420px;object-fit:contain;border-radius:12px;background:#f4f4f4;">
+        <div id="kitPickupPhotoLoading" role="status" aria-live="polite" style="display:flex;align-items:center;justify-content:center;gap:10px;min-height:110px;padding:18px;border:1px solid var(--line);border-radius:12px;background:#f8fafb;color:var(--muted);font-size:13px;font-weight:700;">
+          <span class="kit-pickup-spinner" aria-hidden="true"></span>
+          <span>Carregando foto da retirada...</span>
+        </div>
+        <img id="kitPickupExistingPhoto" alt="Foto de quem recebeu o kit" hidden style="max-width:100%;max-height:420px;object-fit:contain;border-radius:12px;background:#f4f4f4;">
       </div>`;
     carregarFotoRetiradaKit_(item);
   } else {
@@ -153,15 +157,38 @@ function abrirModalRetiradaKit_(item) {
 
 async function carregarFotoRetiradaKit_(item) {
   const session = kitPickupSession_();
+  const image = document.getElementById("kitPickupExistingPhoto");
+  const loading = document.getElementById("kitPickupPhotoLoading");
+  if (!image || !loading) return;
+
+  image.hidden = true;
+  image.removeAttribute("src");
+  loading.hidden = false;
+  loading.innerHTML = '<span class="kit-pickup-spinner" aria-hidden="true"></span><span>Carregando foto da retirada...</span>';
+
   try {
     const data = await kitPickupRequest_("/admin/kit-pickup-photo", {
       token:session.token,evento:EVENTO_ATUAL,registration_id:item.id
     });
-    const image = document.getElementById("kitPickupExistingPhoto");
-    if (image) image.src = "data:" + data.mimeType + ";base64," + data.base64;
+
+    // Evita atualizar um modal que já foi fechado ou reutilizado para outro atleta.
+    if (document.getElementById("kitPickupExistingPhoto") !== image) return;
+
+    image.onload = () => {
+      image.hidden = false;
+      loading.hidden = true;
+    };
+    image.onerror = () => {
+      image.hidden = true;
+      loading.hidden = false;
+      loading.textContent = "Não foi possível exibir a foto da retirada.";
+    };
+    image.src = "data:" + data.mimeType + ";base64," + data.base64;
   } catch (error) {
-    const image = document.getElementById("kitPickupExistingPhoto");
-    if (image) image.alt = "Não foi possível carregar a foto: " + error.message;
+    if (document.getElementById("kitPickupExistingPhoto") !== image) return;
+    image.hidden = true;
+    loading.hidden = false;
+    loading.textContent = "Não foi possível carregar a foto: " + (error.message || "erro inesperado");
   }
 }
 
