@@ -1,11 +1,11 @@
-const CACHE_NAME = "itaitinga-kit-pickup-v1";
+const CACHE_NAME = "itaitinga-kit-pickup-v2";
 const APP_SHELL = [
   "/retirada/",
   "/retirada/index.html",
   "/retirada/styles.css",
   "/retirada/app.js",
   "/retirada/manifest.webmanifest",
-  "/retirada/icon.svg"
+  "/retirada/icon.png"
 ];
 
 self.addEventListener("install", event => {
@@ -23,7 +23,7 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/retirada/") || url.pathname === "/retirada/icon.svg") {
+  if (url.pathname.startsWith("/retirada/")) {
     event.respondWith(
       caches.match(request).then(cached => cached || fetch(request).then(response => {
         if (response.ok) {
