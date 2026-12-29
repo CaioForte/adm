@@ -5,7 +5,7 @@ const APP_SHELL = [
   "/retirada/styles.css",
   "/retirada/app.js",
   "/retirada/manifest.webmanifest",
-  "/assets/favicon.png"
+  "/retirada/icon.svg"
 ];
 
 self.addEventListener("install", event => {
@@ -23,7 +23,7 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/retirada/") || url.pathname === "/assets/favicon.png") {
+  if (url.pathname.startsWith("/retirada/") || url.pathname === "/retirada/icon.svg") {
     event.respondWith(
       caches.match(request).then(cached => cached || fetch(request).then(response => {
         if (response.ok) {
