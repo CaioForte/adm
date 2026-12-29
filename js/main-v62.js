@@ -856,6 +856,9 @@ if (paginaAtiva?.id === "patrocinios") {
       if (paginaAtiva?.id === "checklists") {
         await carregarChecklistsAdmin_();
       }
+      if (paginaAtiva?.id === "kits" && typeof carregarRetiradaKits === "function") {
+        await carregarRetiradaKits();
+      }
       if (paginaAtiva?.id === "anexos") {
         limparRelatorioReconciliaAnexos_();
       }
@@ -995,6 +998,9 @@ const titles = {
   checklists:
     ["ORGANIZAÇÃO DO EVENTO", "Checklists"],
 
+  kits:
+    ["ORGANIZAÇÃO DO EVENTO", "Retirada de kits"],
+
   percursos:
     ["GESTÃO DO EVENTO", "Percursos"],
 
@@ -1082,6 +1088,10 @@ if (page === "patrocinios") {
 
 if (page === "checklists") {
   carregarChecklistsAdmin_();
+}
+
+if (page === "kits" && typeof carregarRetiradaKits === "function") {
+  carregarRetiradaKits();
 }
 
 if (page === "anexos") {
