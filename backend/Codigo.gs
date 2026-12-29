@@ -8977,7 +8977,8 @@ function reconciliarInventarioAnexosWorker_(body) {
     DESPESAS: "Despesas",
     PATROCINIOS: "Patrocínio",
     PERCURSO: "Percurso",
-    CHECKLIST: "Checklist"
+    CHECKLIST: "Checklist",
+    CHECKIN: "Chekin"
   };
   const MAX_FOLDERS = 3000;
   const MAX_FILES = 5000;
