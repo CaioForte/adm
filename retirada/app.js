@@ -298,51 +298,60 @@ async function syncQueue() {
   syncing = true;
   const button = $("syncButton");
   button.disabled = true;
-  button.textContent = "ENVIANDO...";
   const queue = [...cachedData.queue];
   let completed = 0;
-  for (const item of queue) {
-    try {
-      const base64 = await blobToBase64(item.photo);
-      try {
-        await api("/admin/kit-pickups-offline-sync",{
-          offline_token:cachedData.offlineAuth.token,
-          device_id:cachedData.offlineAuth.deviceId,
-          evento:activeEvent,action:"registrar",
-          registration_id:item.registrationId,mime_type:"image/jpeg",file_base64:base64,
-          picked_up_by_name:item.pickedUpByName,picked_up_at:item.createdAt
-        });
-      } catch (error) {
-        if (error.status !== 409) throw error;
-        // Se a resposta anterior se perdeu após o servidor gravar, confirmar pelo estado atual.
-        const latest = await api("/admin/kit-pickups-offline-sync",{
-          offline_token:cachedData.offlineAuth.token,device_id:cachedData.offlineAuth.deviceId,
-          evento:activeEvent,action:"listar"
-        });
-        const already = (latest.atletas || []).some(a => String(a.id) === item.registrationId && a.retirado);
-        if (!already) throw error;
-      }
-      cachedData.queue = cachedData.queue.filter(q => q.id !== item.id);
-      const athlete = cachedData.athletes.find(a => a.id === item.registrationId);
-      if (athlete) {
-        athlete.retirado = true;
-        athlete.retiradoPor = item.pickedUpByName;
-        athlete.entreguePor = cachedData.operator?.name || cachedData.operator?.email || "Operador offline";
-        athlete.entregueEm = item.createdAt;
-      }
-      await saveEvent(cachedData);
-      completed++;
-      render();
-    } catch (error) {
-      toast("Falha ao sincronizar. Os registros restantes continuam salvos neste aparelho. " + error.message);
-      break;
-    }
-  }
-  if (completed) toast(completed + " retirada(s) sincronizada(s) com sucesso.");
+  let stage = "iniciar sincronização";
   try {
-    if (!cachedData.queue.length && session) await refreshList();
-  } catch (error) {
-    toast("As retiradas foram enviadas, mas não foi possível atualizar a lista: " + error.message);
+    for (const item of queue) {
+      try {
+        stage = "ler a foto salva no iPhone";
+        button.textContent = "PREPARANDO FOTO...";
+        const base64 = await blobToBase64(item.photo);
+        stage = "enviar a foto e os dados ao servidor";
+        button.textContent = "ENVIANDO FOTO...";
+        try {
+          await api("/admin/kit-pickups-offline-sync",{
+            offline_token:cachedData.offlineAuth.token,
+            device_id:cachedData.offlineAuth.deviceId,
+            evento:activeEvent,action:"registrar",
+            registration_id:item.registrationId,mime_type:"image/jpeg",file_base64:base64,
+            picked_up_by_name:item.pickedUpByName,picked_up_at:item.createdAt
+          });
+        } catch (error) {
+          if (error.status !== 409) throw error;
+          stage = "confirmar se o servidor já recebeu a retirada";
+          button.textContent = "CONFIRMANDO...";
+          const latest = await api("/admin/kit-pickups-offline-sync",{
+            offline_token:cachedData.offlineAuth.token,device_id:cachedData.offlineAuth.deviceId,
+            evento:activeEvent,action:"listar"
+          });
+          const already = (latest.atletas || []).some(a => String(a.id) === item.registrationId && a.retirado);
+          if (!already) throw error;
+        }
+        stage = "salvar a confirmação no aparelho";
+        cachedData.queue = cachedData.queue.filter(q => q.id !== item.id);
+        const athlete = cachedData.athletes.find(a => a.id === item.registrationId);
+        if (athlete) {
+          athlete.retirado = true;
+          athlete.retiradoPor = item.pickedUpByName;
+          athlete.entreguePor = cachedData.operator?.name || cachedData.operator?.email || "Operador offline";
+          athlete.entregueEm = item.createdAt;
+        }
+        await saveEvent(cachedData);
+        completed++;
+        render();
+      } catch (error) {
+        const detail = [error.name,error.message].filter(Boolean).join(": ");
+        toast("Falha ao " + stage + ". " + (detail || "Erro sem detalhes.") + " As retiradas restantes continuam salvas neste aparelho.");
+        break;
+      }
+    }
+    if (completed) toast(completed + " retirada(s) sincronizada(s) com sucesso.");
+    try {
+      if (!cachedData.queue.length && session) await refreshList();
+    } catch (error) {
+      toast("Retiradas enviadas, mas a atualização da lista falhou: " + (error.message || error.name));
+    }
   } finally {
     syncing = false;
     render();
