@@ -108,6 +108,11 @@ function render() {
   $("syncButton").disabled = !navigator.onLine || !cachedData.offlineAuth?.token || !queue.length;
   $("eventName").textContent = cachedData.eventName || cachedData.eventId;
   $("operatorLabel").textContent = "Operador: " + (cachedData.operator?.name || cachedData.operator?.email || "não identificado");
+  if ($("enableBiometric")) {
+    $("enableBiometric").textContent = cachedData.biometric?.credentialId
+      ? "BIOMETRIA CONFIGURADA · RECADASTRAR"
+      : "ATIVAR DESBLOQUEIO POR BIOMETRIA";
+  }
   const expiry = Number(cachedData.offlineAuth?.expiresAt || 0);
   const authLabel = expiry
     ? (Date.now() < expiry ? " · Acesso offline até " + new Date(expiry).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})
