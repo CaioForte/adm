@@ -302,6 +302,12 @@ $("eventSelect").addEventListener("change",async () => {
   }
   const previous = activeEvent;
   const saved = await readEvent(next);
+  if (saved?.queue?.length && session && saved.operator?.id &&
+      String(saved.operator.id) !== String(session.administrador.id)) {
+    $("eventSelect").value = previous || "";
+    toast("Este evento possui retiradas feitas por outro usuário. Entre com a conta original para sincronizar.");
+    return;
+  }
   if (saved) {
     await showCached(next);
     if (session && navigator.onLine) {
@@ -410,7 +416,11 @@ document.addEventListener("visibilitychange",() => { if (!document.hidden) { set
       if (!navigator.onLine) await showCached(last.eventId);
     }
     setNetwork();
-    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    if (navigator.storage?.persist) {
+      const alreadyPersistent = navigator.storage.persisted ? await navigator.storage.persisted().catch(() => false) : false;
+      const granted = alreadyPersistent || await navigator.storage.persist().catch(() => false);
+      if (!granted) toast("Atenção: o Android pode liberar espaço e apagar dados offline. Evite limpar os dados do navegador e mantenha espaço livre no aparelho.");
+    }
   } catch(error) {
     $("loginError").textContent = "O armazenamento offline não pôde ser inicializado neste navegador.";
     $("loginError").hidden = false;
