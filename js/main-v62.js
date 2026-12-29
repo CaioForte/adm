@@ -10601,7 +10601,10 @@ document.getElementById("sponsorshipTableBody")?.addEventListener("click",event=
   if(button) visualizarComprovantePatrocinio_(button);
 });
 document.addEventListener("keydown",event=>{
-  if(event.key==="Escape") fecharModalComprovantePatrocinio_();
+  if(event.key==="Escape") {
+    fecharModalComprovantePatrocinio_();
+    fecharModalAnexoRevisaoDocumento_();
+  }
 });
 
 
