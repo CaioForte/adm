@@ -5232,7 +5232,7 @@ function garantirArquivoPrivadoDrive_(arquivo) {
 
 function obterPastaRetiradaKitWorker_(evento, registrationNumber, criar) {
   const numero = String(registrationNumber || "").trim();
-  if (!/^\\d+(?:-[12])?$/.test(numero)) throw new Error("Número da inscrição inválido para a foto de retirada.");
+  if (!/^\d+(?:-[12])?$/.test(numero)) throw new Error("Número da inscrição inválido para a foto de retirada.");
   // Mantém o número individual: 001 para inscrição simples e 001-1 / 001-2 para duplas.
   return obterPastaEventoModuloRegistro_(evento, "CHECKIN", "Checkin" + numero, criar);
 }
