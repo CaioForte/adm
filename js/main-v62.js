@@ -64,6 +64,54 @@ function confirmarAcaoModal_(mensagem, opcoes = {}) {
     cancel.addEventListener("click",no);accept.addEventListener("click",yes);modal.addEventListener("click",outside);document.addEventListener("keydown",key);cancel.focus();
   });
 }
+
+/* MODAL DE TEXTO PARA JUSTIFICATIVAS */
+function solicitarMotivoModal_(opcoes = {}) {
+  return new Promise(resolve => {
+    let modal=document.getElementById("documentReviewReasonModal");
+    if(!modal){
+      modal=document.createElement("div");
+      modal.id="documentReviewReasonModal";
+      modal.className="modal-backdrop confirm-modal-backdrop";
+      modal.hidden=true;
+      modal.innerHTML=`<section class="detail-modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="documentReviewReasonTitle">
+        <div class="confirm-modal-icon is-danger">!</div>
+        <div class="confirm-modal-copy" style="width:100%">
+          <span class="confirm-modal-kicker">REVISÃO DOCUMENTAL</span>
+          <h2 id="documentReviewReasonTitle">Recusar documento</h2>
+          <p id="documentReviewReasonDescription">Descreva o que precisa ser corrigido pelo atleta.</p>
+          <label for="documentReviewReasonInput" style="display:block;margin:14px 0 6px;font-weight:700">Motivo da recusa</label>
+          <textarea id="documentReviewReasonInput" rows="4" maxlength="1000" placeholder="Ex.: O comprovante está ilegível. Envie uma imagem nítida, mostrando o endereço completo." style="width:100%;box-sizing:border-box;resize:vertical;min-height:110px;padding:12px;border:1px solid var(--border,#555);border-radius:10px;background:var(--surface,#111);color:var(--text,#fff);font:inherit"></textarea>
+          <small id="documentReviewReasonCount" style="display:block;text-align:right;color:var(--muted);margin-top:4px">0/1000</small>
+          <small style="display:block;color:var(--muted);margin-top:8px">Essa justificativa será apresentada ao atleta e enviada por e-mail, quando houver endereço cadastrado.</small>
+          <p id="documentReviewReasonError" role="alert" style="display:none;color:#e35b5b;margin:8px 0 0"></p>
+        </div>
+        <div class="modal-actions confirm-modal-actions">
+          <button type="button" class="modal-secondary" id="documentReviewReasonCancel">CANCELAR</button>
+          <button type="button" class="modal-primary modal-danger" id="documentReviewReasonAccept">RECUSAR DOCUMENTO</button>
+        </div>
+      </section>`;
+      document.body.appendChild(modal);
+    }
+    const input=modal.querySelector("#documentReviewReasonInput");
+    const count=modal.querySelector("#documentReviewReasonCount");
+    const error=modal.querySelector("#documentReviewReasonError");
+    const cancel=modal.querySelector("#documentReviewReasonCancel");
+    const accept=modal.querySelector("#documentReviewReasonAccept");
+    input.value="";count.textContent="0/1000";error.style.display="none";error.textContent="";
+    modal.hidden=false;document.body.classList.add("modal-open");
+    let done=false;
+    const finish=value=>{if(done)return;done=true;modal.hidden=true;document.body.classList.remove("modal-open");input.removeEventListener("input",onInput);cancel.removeEventListener("click",no);accept.removeEventListener("click",yes);modal.removeEventListener("click",outside);document.removeEventListener("keydown",key);resolve(value);};
+    const onInput=()=>{count.textContent=input.value.length+"/1000";error.style.display="none";};
+    const no=()=>finish(null);
+    const yes=()=>{const value=input.value.trim();if(value.length<5){error.textContent="Informe pelo menos 5 caracteres para explicar a recusa.";error.style.display="block";input.focus();return;}finish(value);};
+    const outside=e=>{if(e.target===modal)no();};
+    const key=e=>{if(e.key==="Escape")no();if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();yes();}};
+    input.addEventListener("input",onInput);cancel.addEventListener("click",no);accept.addEventListener("click",yes);modal.addEventListener("click",outside);document.addEventListener("keydown",key);
+    requestAnimationFrame(()=>input.focus());
+  });
+}
+
 const login =
   document.getElementById("login");
 
@@ -10684,10 +10732,9 @@ function renderizarFilaRevisaoDocumentos_(documentos) {
     await executarDecisaoRevisaoDocumento_(button.dataset.reviewApprove,"aprovar","");
   }));
   body.querySelectorAll("[data-review-reject]").forEach(button=>button.addEventListener("click",async()=>{
-    const motivo=window.prompt("Informe o motivo da recusa. O atleta receberá esta justificativa por e-mail:");
+    const motivo=await solicitarMotivoModal_();
     if(motivo===null)return;
-    if(motivo.trim().length<5){notificar("warning","MOTIVO OBRIGATÓRIO","Informe pelo menos 5 caracteres.");return;}
-    await executarDecisaoRevisaoDocumento_(button.dataset.reviewReject,"recusar",motivo.trim());
+    await executarDecisaoRevisaoDocumento_(button.dataset.reviewReject,"recusar",motivo);
   }));
 }
 async function carregarFilaRevisaoDocumentos_(){
