@@ -888,6 +888,9 @@ if (paginaAtiva?.id === "patrocinios") {
       if (paginaAtiva?.id === "kits" && typeof carregarRetiradaKits === "function") {
         await carregarRetiradaKits();
       }
+      if (paginaAtiva?.id === "revisaoDocumentos") {
+        await carregarFilaRevisaoDocumentos_();
+      }
       if (paginaAtiva?.id === "anexos") {
         limparRelatorioReconciliaAnexos_();
       }
