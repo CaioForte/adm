@@ -67,7 +67,7 @@ function setNetwork() {
   const online = navigator.onLine;
   $("network").textContent = online ? "● Online" : "● Offline";
   $("network").className = "network " + (online ? "online" : "offline");
-  $("syncButton").disabled = !online || !session || !(cachedData?.queue?.length);
+  $("syncButton").disabled = !online || !cachedData?.offlineAuth?.token || !(cachedData?.queue?.length);
 }
 function populateEventSelect(events, selected) {
   availableEvents = events || [];
@@ -105,10 +105,15 @@ function render() {
     ? queue.length + " registro(s) e foto(s) ainda estão somente neste aparelho. " + confirmed + " retirada(s) já foram confirmadas no servidor. Não limpe os dados do app."
     : confirmed + " retirada(s) confirmadas no servidor. Nenhuma retirada aguardando sincronização.";
   $("syncButton").textContent = queue.length ? "SINCRONIZAR (" + queue.length + ")" : "SINCRONIZADO";
-  $("syncButton").disabled = !navigator.onLine || !session || !queue.length;
+  $("syncButton").disabled = !navigator.onLine || !cachedData.offlineAuth?.token || !queue.length;
   $("eventName").textContent = cachedData.eventName || cachedData.eventId;
   $("operatorLabel").textContent = "Operador: " + (cachedData.operator?.name || cachedData.operator?.email || "não identificado");
-  $("lastSync").textContent = cachedData.updatedAt ? "Lista atualizada: " + new Date(cachedData.updatedAt).toLocaleString("pt-BR") : "Lista ainda não sincronizada";
+  const expiry = Number(cachedData.offlineAuth?.expiresAt || 0);
+  const authLabel = expiry
+    ? (Date.now() < expiry ? " · Acesso offline até " + new Date(expiry).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})
+      : " · AUTORIZAÇÃO OFFLINE EXPIRADA")
+    : " · Acesso offline não preparado";
+  $("lastSync").textContent = (cachedData.updatedAt ? "Lista atualizada: " + new Date(cachedData.updatedAt).toLocaleString("pt-BR") : "Lista ainda não sincronizada") + authLabel;
   const query = $("search").value.trim().toLocaleLowerCase("pt-BR");
   const filter = $("filter").value;
   const filtered = athletes.filter(a => {
@@ -135,16 +140,42 @@ async function cacheCurrentEvent(eventId,eventName,operator,rows) {
     eventId,eventName,operator,
     athletes:sanitizeAthletes(rows),
     queue:old?.queue || [],
+    offlineAuth:old?.offlineAuth || null,
     updatedAt:new Date().toISOString()
   };
   await saveEvent(cachedData);
   activeEvent = eventId;
   render();
 }
+function getDeviceId() {
+  let id = localStorage.getItem("itaitinga-kit-pickup-device");
+  if (!id) {
+    id = crypto.randomUUID() + crypto.randomUUID();
+    localStorage.setItem("itaitinga-kit-pickup-device",id);
+  }
+  return id;
+}
+async function prepareOfflineAuthorization(eventId) {
+  if (!session || !navigator.onLine) throw new Error("Conecte-se à internet para preparar a autorização offline.");
+  const authorization = await api("/admin/kit-pickup-offline-auth",{
+    token:session.token,evento:eventId,device_id:getDeviceId()
+  });
+  cachedData.offlineAuth = {
+    token:authorization.token,deviceId:authorization.device_id,
+    issuedAt:Number(authorization.issued_at)*1000,
+    expiresAt:Number(authorization.expires_at)*1000
+  };
+  await saveEvent(cachedData);
+}
+function hasValidOfflineAuthorization() {
+  return Boolean(cachedData?.offlineAuth?.token && Date.now() < Number(cachedData.offlineAuth.expiresAt || 0));
+}
 async function loadFromServer(eventId,eventName) {
   const result = await api("/admin/kit-pickups",{token:session.token,evento:eventId,action:"listar"});
   await cacheCurrentEvent(eventId,eventName,session.administrador,result.atletas || []);
-  toast("Lista do evento carregada e salva para uso offline.");
+  await prepareOfflineAuthorization(eventId);
+  render();
+  toast("Lista carregada. Autorização offline válida por 24 horas neste aparelho.");
 }
 async function showCached(eventId) {
   const data = await readEvent(eventId);
@@ -166,7 +197,7 @@ async function openLogin() {
   $("email").focus();
 }
 async function syncQueue() {
-  if (syncing || !session || !navigator.onLine || !cachedData?.queue?.length) return;
+  if (syncing || !navigator.onLine || !cachedData?.offlineAuth?.token || !cachedData?.queue?.length) return;
   syncing = true;
   const button = $("syncButton");
   button.disabled = true;
@@ -177,8 +208,10 @@ async function syncQueue() {
     try {
       const base64 = await blobToBase64(item.photo);
       try {
-        await api("/admin/kit-pickups",{
-          token:session.token,evento:activeEvent,action:"registrar",
+        await api("/admin/kit-pickups-offline-sync",{
+          offline_token:cachedData.offlineAuth.token,
+          device_id:cachedData.offlineAuth.deviceId,
+          evento:activeEvent,action:"registrar",
           registration_id:item.registrationId,mime_type:"image/jpeg",file_base64:base64,
           picked_up_by_name:item.pickedUpByName,picked_up_at:item.createdAt
         });
@@ -194,7 +227,7 @@ async function syncQueue() {
       if (athlete) {
         athlete.retirado = true;
         athlete.retiradoPor = item.pickedUpByName;
-        athlete.entreguePor = session.administrador.nome || session.administrador.email;
+        athlete.entreguePor = cachedData.operator?.name || cachedData.operator?.email || "Operador offline";
         athlete.entregueEm = new Date().toISOString();
       }
       await saveEvent(cachedData);
@@ -207,7 +240,7 @@ async function syncQueue() {
   }
   if (completed) toast(completed + " retirada(s) sincronizada(s) com sucesso.");
   try {
-    if (!cachedData.queue.length) await refreshList();
+    if (!cachedData.queue.length && session) await refreshList();
   } catch (error) {
     toast("As retiradas foram enviadas, mas não foi possível atualizar a lista: " + error.message);
   } finally {
@@ -238,6 +271,10 @@ async function compressPhoto(file) {
   return blob;
 }
 function openPickup(athlete) {
+  if (!hasValidOfflineAuthorization()) {
+    toast("A autorização de 24 horas expirou. Conecte-se à internet e entre novamente para renovar o acesso.");
+    return;
+  }
   selectedAthlete = athlete;
   photoBlob = null;
   $("pickupAthleteName").textContent = athlete.nome;
@@ -295,6 +332,7 @@ $("resumeOffline").addEventListener("click",async () => {
   const chosen = events.sort((a,b) => String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
   populateEventSelect(events.map(e => ({id:e.eventId,name:e.eventName})),chosen.eventId);
   await showCached(chosen.eventId);
+  if (navigator.onLine && cachedData?.queue?.length) syncQueue();
 });
 $("refreshButton").addEventListener("click",async () => {
   try { await refreshList(); toast("Lista atualizada."); }
@@ -369,6 +407,11 @@ $("photoInput").addEventListener("change",async event => {
 $("pickupForm").addEventListener("submit",async event => {
   event.preventDefault();
   if (!selectedAthlete) return;
+  if (!hasValidOfflineAuthorization()) {
+    $("pickupError").textContent = "A autorização offline de 24 horas expirou. A retirada não foi registrada. Conecte-se à internet e renove o acesso.";
+    $("pickupError").hidden = false;
+    return;
+  }
   const pickedUpByName = $("selfPickup").checked ? selectedAthlete.nome : $("otherName").value.trim();
   if (!pickedUpByName) { $("pickupError").textContent = "Informe o nome de quem está retirando."; $("pickupError").hidden = false; return; }
   if (!photoBlob) { $("pickupError").textContent = "A foto é obrigatória, mesmo quando o aplicativo está offline."; $("pickupError").hidden = false; return; }
@@ -410,7 +453,7 @@ $("clearCache").addEventListener("click",async () => {
 });
 
 $("loginForm").addEventListener("input",() => $("loginError").hidden = true);
-window.addEventListener("online",() => { setNetwork(); if (session && cachedData?.queue?.length) syncQueue(); });
+window.addEventListener("online",() => { setNetwork(); if (cachedData?.queue?.length) syncQueue(); });
 window.addEventListener("offline",setNetwork);
 window.addEventListener("beforeunload",event => {
   if (cachedData?.queue?.length) {
@@ -421,9 +464,9 @@ window.addEventListener("beforeunload",event => {
 // Alguns navegadores não disparam o evento "online" em todas as retomadas.
 // Enquanto o app estiver aberto, fazemos novas tentativas sem apagar a fila local.
 setInterval(() => {
-  if (!document.hidden && navigator.onLine && session && cachedData?.queue?.length) syncQueue();
+  if (!document.hidden && navigator.onLine && cachedData?.queue?.length) syncQueue();
 },30000);
-document.addEventListener("visibilitychange",() => { if (!document.hidden) { setNetwork(); if (navigator.onLine && session && cachedData?.queue?.length) syncQueue(); } });
+document.addEventListener("visibilitychange",() => { if (!document.hidden) { setNetwork(); render(); if (navigator.onLine && cachedData?.queue?.length) syncQueue(); } });
 
 (async function init() {
   try {
