@@ -801,6 +801,10 @@ function showApp(s) {
   if (navUsuarios && !kitPickupOnly) navUsuarios.style.display = podeGerenciarUsuarios ? "" : "none";
   const navEventos = document.querySelector('.nav[data-page="eventos"]');
   if (navEventos && !kitPickupOnly) navEventos.style.display = podeGerenciarUsuarios ? "" : "none";
+  ["checklists", "anexos"].forEach(page => {
+    const nav = document.querySelector(`.nav[data-page="${page}"]`);
+    if (nav && !kitPickupOnly) nav.style.display = podeGerenciarUsuarios ? "" : "none";
+  });
   if (kitPickupOnly) {
     document.querySelectorAll(".page").forEach(pagina => {
       if (pagina.id !== "kits") pagina.classList.remove("active");
@@ -810,6 +814,9 @@ function showApp(s) {
     if (paginaUsuarios && !podeGerenciarUsuarios) paginaUsuarios.classList.remove("active");
     const paginaEventos = document.getElementById("eventos");
     if (paginaEventos && !podeGerenciarUsuarios) paginaEventos.classList.remove("active");
+    if (!podeGerenciarUsuarios) {
+      ["checklists", "anexos"].forEach(id => document.getElementById(id)?.classList.remove("active"));
+    }
   }
 
   const selectEvento = document.getElementById("eventoAtual");
@@ -1042,7 +1049,7 @@ function go(
     return;
   }
 
-  if (["usuarios", "eventos"].includes(page) && getSession()?.administrador?.isSuperadmin !== true) {
+  if (["usuarios", "eventos", "checklists", "anexos"].includes(page) && getSession()?.administrador?.isSuperadmin !== true) {
     notificar("error", "ACESSO RESTRITO", "Somente o administrador principal pode acessar esta área.");
     return;
   }
