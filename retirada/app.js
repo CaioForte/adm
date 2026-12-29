@@ -357,12 +357,40 @@ async function syncQueue() {
     render();
   }
 }
-function blobToBase64(blob) {
+async function blobToBase64(blob) {
+  if (!blob) throw new Error("A foto não foi encontrada no armazenamento offline.");
+  // Safari/iOS pode falhar ao converter diretamente um Blob recuperado do IndexedDB
+  // com FileReader. Primeiro tentamos ler os bytes e montar o Base64 em blocos.
+  if (typeof blob.arrayBuffer === "function") {
+    try {
+      const buffer = await blob.arrayBuffer();
+      if (!buffer.byteLength) throw new Error("O arquivo de foto está vazio.");
+      const bytes = new Uint8Array(buffer);
+      let binary = "";
+      const chunkSize = 0x8000;
+      for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+      }
+      return btoa(binary);
+    } catch (arrayBufferError) {
+      // Mantém uma segunda forma de leitura para versões antigas do navegador.
+      if (typeof FileReader !== "function") {
+        throw new Error("O iPhone não conseguiu abrir a foto salva: " + (arrayBufferError.message || "falha ao ler os dados."));
+      }
+    }
+  }
   return new Promise((resolve,reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
-    reader.onerror = () => reject(new Error("Não foi possível ler a foto salva."));
-    reader.readAsDataURL(blob);
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const base64 = result.includes(",") ? result.split(",")[1] : "";
+      if (!base64) reject(new Error("A foto salva não contém dados."));
+      else resolve(base64);
+    };
+    reader.onerror = () => reject(new Error("O iPhone não conseguiu ler a foto salva" +
+      (reader.error?.message ? ": " + reader.error.message : ".") ));
+    try { reader.readAsDataURL(blob); }
+    catch (error) { reject(new Error("Falha ao abrir a foto salva: " + (error.message || error.name))); }
   });
 }
 async function compressPhoto(file) {
