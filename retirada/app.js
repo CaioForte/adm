@@ -177,7 +177,7 @@ async function syncQueue() {
         await api("/admin/kit-pickups",{
           token:session.token,evento:activeEvent,action:"registrar",
           registration_id:item.registrationId,mime_type:"image/jpeg",file_base64:base64,
-          picked_up_by_name:item.pickedUpByName
+          picked_up_by_name:item.pickedUpByName,picked_up_at:item.createdAt
         });
       } catch (error) {
         if (error.status !== 409) throw error;
