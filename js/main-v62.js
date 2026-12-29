@@ -10705,7 +10705,7 @@ function renderizarFilaRevisaoDocumentos_(documentos) {
     return `<tr>
       <td><strong>${escUser(item.atleta||"—")}</strong><small style="display:block;color:var(--muted)">Inscrição ${escUser(item.numeroInscricao||"—")} · ${escUser(item.categoria||"—")}</small></td>
       <td>${escUser(rotulosTipoDocumentoRevisao_[item.tipo]||item.tipo||"Anexo")}</td>
-      <td><button type="button" class="action" data-review-file="${escUser(item.fileId||"")}" ${item.fileId?"":"disabled"}>${escUser(item.nomeArquivo||"VER ARQUIVO")}</button></td>
+      <td><div class="document-review-file-cell">${item.nomeArquivo?`<small class="document-review-filename">${escUser(item.nomeArquivo)}</small>`:""}<button type="button" class="action" data-review-file="${escUser(item.fileId||"")}" ${item.fileId?"":"disabled"}>VER ANEXO</button></div></td>
       <td><span class="status-pill ${statusClass}">${statusLabel}</span></td>
       <td>${status==="RECUSADO"?`<strong>${escUser(item.motivo||"")}</strong><small style="display:block;color:var(--muted)">Reenvio até ${escUser(item.prazo||"—")}</small><small style="display:block;color:var(--muted)">Analisado por ${escUser(item.revisadoPor||"—")}</small>`:status==="APROVADO"?`<small>Revisado por ${escUser(item.revisadoPor||"—")}</small>`:"Aguardando análise"}<small style="display:block;color:var(--muted)">Enviado: ${escUser(item.enviadoEm||"—")}</small></td>
       <td>${status==="PENDENTE"?`<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="action" data-review-approve="${escUser(item.reviewId)}">APROVAR</button><button type="button" class="action" data-review-reject="${escUser(item.reviewId)}">RECUSAR</button></div>`:"—"}</td>
