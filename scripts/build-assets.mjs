@@ -7,13 +7,13 @@ const output = path.join(root, "dist");
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 
-// Publicar somente os arquivos necessários ao painel e à página de checklist.
+// Publicar os arquivos necessários ao painel, checklist e PWA de retirada de kits.
 // O arquivo _headers define as proteções HTTP dos assets estáticos do Worker.
 for (const file of ["index.html", "checklist.html", "_redirects", "_headers"]) {
   await copyFile(path.join(root, file), path.join(output, file));
 }
 
-for (const directory of ["css", "js", "assets"]) {
+for (const directory of ["css", "js", "assets", "retirada"]) {
   await cp(path.join(root, directory), path.join(output, directory), {
     recursive: true
   });
