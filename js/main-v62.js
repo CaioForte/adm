@@ -9575,7 +9575,7 @@ passwordForm?.addEventListener("submit", async e => {
     notificar(
       "success",
       "USUÁRIO ATUALIZADO",
-      senha ? "A senha e os eventos permitidos foram atualizados. O usuário precisará entrar novamente." : "Os eventos permitidos foram atualizados. O usuário precisará entrar novamente para carregar os novos acessos."
+      senha ? "A senha e as permissões de acesso foram atualizadas. O usuário precisará entrar novamente." : "Os eventos e as permissões foram atualizados. O usuário precisará entrar novamente para carregar os novos acessos."
     );
   } catch (e) {
     err.textContent = e.message || "Não foi possível alterar a senha.";
