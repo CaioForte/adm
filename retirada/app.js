@@ -218,7 +218,10 @@ async function syncQueue() {
       } catch (error) {
         if (error.status !== 409) throw error;
         // Se a resposta anterior se perdeu após o servidor gravar, confirmar pelo estado atual.
-        const latest = await api("/admin/kit-pickups",{token:session.token,evento:activeEvent,action:"listar"});
+        const latest = await api("/admin/kit-pickups-offline-sync",{
+          offline_token:cachedData.offlineAuth.token,device_id:cachedData.offlineAuth.deviceId,
+          evento:activeEvent,action:"listar"
+        });
         const already = (latest.atletas || []).some(a => String(a.id) === item.registrationId && a.retirado);
         if (!already) throw error;
       }
@@ -228,7 +231,7 @@ async function syncQueue() {
         athlete.retirado = true;
         athlete.retiradoPor = item.pickedUpByName;
         athlete.entreguePor = cachedData.operator?.name || cachedData.operator?.email || "Operador offline";
-        athlete.entregueEm = new Date().toISOString();
+        athlete.entregueEm = item.createdAt;
       }
       await saveEvent(cachedData);
       completed++;
