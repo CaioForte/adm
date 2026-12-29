@@ -1,4 +1,4 @@
-const CACHE_NAME = "itaitinga-kit-pickup-v9";
+const CACHE_NAME = "itaitinga-kit-pickup-v10";
 const APP_SHELL = [
   "/retirada/",
   "/retirada/index.html",
