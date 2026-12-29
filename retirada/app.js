@@ -376,18 +376,22 @@ $("pickupForm").addEventListener("submit",async event => {
 $("closeDialog").addEventListener("click",() => $("pickupDialog").close());
 $("cancelPickup").addEventListener("click",() => $("pickupDialog").close());
 $("clearCache").addEventListener("click",async () => {
-  const pending = cachedData?.queue?.length || 0;
-  if (pending && !confirm("Há " + pending + " retirada(s) ainda não sincronizada(s). Se limpar, as fotos e registros locais serão perdidos. Deseja continuar?")) return;
-  if (!confirm("Limpar a lista, fotos e dados locais deste aparelho?")) return;
+  const savedEvents = await allEvents();
+  const pending = savedEvents.reduce((total,event) => total + (event.queue?.length || 0),0);
+  if (pending && !confirm("Há " + pending + " retirada(s) ainda não sincronizada(s), em todos os eventos salvos. Se limpar, as fotos e registros locais serão perdidos. Deseja continuar?")) return;
+  if (!confirm("Limpar todas as listas, fotos e dados locais deste aparelho?")) return;
   const tx = db.transaction("events","readwrite");
-  tx.objectStore("events").delete(activeEvent);
-  tx.oncomplete = async () => {
-    cachedData = null; session = null; activeEvent = null;
+  tx.objectStore("events").clear();
+  tx.oncomplete = () => {
+    cachedData = null; session = null; activeEvent = null; availableEvents = [];
     setWorkspaceVisible(false);
-    $("offlineResume").hidden = (await allEvents()).length === 0;
-    toast("Dados locais removidos.");
+    $("eventSelect").replaceChildren();
+    $("eventSelect").hidden = true;
+    $("offlineResume").hidden = true;
+    toast("Todos os dados locais foram removidos.");
   };
 });
+
 $("loginForm").addEventListener("input",() => $("loginError").hidden = true);
 window.addEventListener("online",() => { setNetwork(); if (session && cachedData?.queue?.length) syncQueue(); });
 window.addEventListener("offline",setNetwork);
