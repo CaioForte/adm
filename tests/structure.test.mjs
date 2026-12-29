@@ -65,6 +65,8 @@ test("módulo de retirada de kits exige foto e mantém controles individuais", (
   assert.match(script, /registration_id:item\.id/);
   assert.match(gas, /uploadKitPickupPhotoWorker/);
   assert.match(gas, /getKitPickupPhotoWorker/);
-  assert.match(gas, /RETIRADA_KITS:"Retirada de kits"/);
+  assert.match(gas, /CHECKIN:"Chekin"/);
+  assert.match(gas, /"Chekin" \+ numero/);
+  assert.match(gas, /obterPastaRetiradaKitWorker_\(evento,registrationNumber,true\)/);
   execFileSync(process.execPath, ["--check", "js/kit-pickup.js"], { cwd: root });
 });
