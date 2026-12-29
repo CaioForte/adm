@@ -5170,7 +5170,7 @@ function validarInscricao_(token, id) {
    ===================================================== */
 function obterPastaEventoModuloRegistro_(evento, modulo, registro, criar) {
   const eventoSeguro = String(evento || "").trim().toUpperCase();
-  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínio", PERCURSO:"Percurso", CHECKLIST:"Checklist", CHECKIN:"Check-in" };
+  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínio", PERCURSO:"Percurso", CHECKLIST:"Checklist", CHECKIN:"Chekin" };
   const moduloSeguro = String(modulo || "").trim().toUpperCase();
   const registroSeguro = String(registro || "").trim();
   if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para armazenamento do anexo.");
@@ -5234,7 +5234,7 @@ function obterPastaRetiradaKitWorker_(evento, registrationNumber, criar) {
   const numero = String(registrationNumber || "").trim();
   if (!/^\d+(?:-[12])?$/.test(numero)) throw new Error("Número da inscrição inválido para a foto de retirada.");
   // Mantém o número individual: 001 para inscrição simples e 001-1 / 001-2 para duplas.
-  return obterPastaEventoModuloRegistro_(evento, "CHECKIN", "Checkin" + numero, criar);
+  return obterPastaEventoModuloRegistro_(evento, "CHECKIN", "Chekin" + numero, criar);
 }
 
 function uploadKitPickupPhotoWorker_(body) {
