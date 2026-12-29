@@ -263,6 +263,11 @@ $("loginForm").addEventListener("submit",async event => {
     const cached = await allEvents();
     const previous = cached.find(e => events.some(a => a.id === e.eventId));
     const eventId = previous?.eventId || events[0].id;
+    const selectedCache = cached.find(e => e.eventId === eventId);
+    if (selectedCache?.queue?.length && selectedCache.operator?.id &&
+        String(selectedCache.operator.id) !== String(data.administrador.id)) {
+      throw new Error("Há retiradas offline feitas por outro usuário. Entre com a mesma conta que preparou a lista para sincronizar.");
+    }
     populateEventSelect(events,eventId);
     const selectedEvent = events.find(e => e.id === eventId);
     await loadFromServer(eventId,selectedEvent.name);
