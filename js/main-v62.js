@@ -10666,14 +10666,17 @@ function renderizarFilaRevisaoDocumentos_(documentos) {
   body.querySelectorAll("[data-review-file]").forEach(button=>button.addEventListener("click",async()=>{
     const fileId=button.dataset.reviewFile,session=getSession();
     if(!fileId||!session?.token)return;
+    const tab=window.open("about:blank","_blank");
+    if(!tab){notificar("warning","POP-UP BLOQUEADO","Permita a abertura de documentos para visualizar o arquivo.");return;}
+    tab.opener=null;
     const old=button.textContent;button.disabled=true;button.textContent="ABRINDO...";
     try{
       const response=await fetch(`${WORKER_API_URL}/admin/registration-file?fileId=${encodeURIComponent(fileId)}&evento=${encodeURIComponent(EVENTO_ATUAL)}`,{headers:{Authorization:"Bearer "+session.token}});
       if(!response.ok)throw new Error("Não foi possível abrir o documento.");
-      const blob=await response.blob(),url=URL.createObjectURL(blob),tab=window.open(url,"_blank","noopener");
-      if(!tab)notificar("warning","POP-UP BLOQUEADO","Permita a abertura de documentos para visualizar o arquivo.");
+      const blob=await response.blob(),url=URL.createObjectURL(blob);
+      tab.location.href=url;
       setTimeout(()=>URL.revokeObjectURL(url),60000);
-    }catch(error){notificar("error","ERRO AO ABRIR ARQUIVO",error.message||"Tente novamente.");}
+    }catch(error){tab.close();notificar("error","ERRO AO ABRIR ARQUIVO",error.message||"Tente novamente.");}
     finally{button.disabled=false;button.textContent=old;}
   }));
   body.querySelectorAll("[data-review-approve]").forEach(button=>button.addEventListener("click",async()=>{
