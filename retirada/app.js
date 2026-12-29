@@ -5,6 +5,8 @@ let db;
 let session = null;
 let activeEvent = null;
 let cachedData = null;
+let availableEvents = [];
+let syncing = false;
 let selectedAthlete = null;
 let photoBlob = null;
 
@@ -66,6 +68,13 @@ function setNetwork() {
   $("network").textContent = online ? "● Online" : "● Offline";
   $("network").className = "network " + (online ? "online" : "offline");
   $("syncButton").disabled = !online || !session || !(cachedData?.queue?.length);
+}
+function populateEventSelect(events, selected) {
+  availableEvents = events || [];
+  const select = $("eventSelect");
+  select.innerHTML = availableEvents.map(event => `<option value="${esc(event.id || event.eventId)}">${esc(event.name || event.eventName || event.id || event.eventId)}</option>`).join("");
+  select.hidden = availableEvents.length < 2;
+  if (selected) select.value = selected;
 }
 function setWorkspaceVisible(show) {
   $("loginPanel").hidden = show;
@@ -154,7 +163,8 @@ async function openLogin() {
   $("email").focus();
 }
 async function syncQueue() {
-  if (!session || !navigator.onLine || !cachedData?.queue?.length) return;
+  if (syncing || !session || !navigator.onLine || !cachedData?.queue?.length) return;
+  syncing = true;
   const button = $("syncButton");
   button.disabled = true;
   button.textContent = "ENVIANDO...";
@@ -193,8 +203,14 @@ async function syncQueue() {
     }
   }
   if (completed) toast(completed + " retirada(s) sincronizada(s) com sucesso.");
-  if (!cachedData.queue.length) await refreshList();
-  render();
+  try {
+    if (!cachedData.queue.length) await refreshList();
+  } catch (error) {
+    toast("As retiradas foram enviadas, mas não foi possível atualizar a lista: " + error.message);
+  } finally {
+    syncing = false;
+    render();
+  }
 }
 function blobToBase64(blob) {
   return new Promise((resolve,reject) => {
@@ -244,15 +260,10 @@ $("loginForm").addEventListener("submit",async event => {
     session = data;
     const events = data.administrador.eventos || [];
     if (!events.length) throw new Error("Este usuário não possui evento autorizado.");
-    let eventId = events[0].id;
-    if (events.length > 1) {
-      const cached = await allEvents();
-      const previous = cached.find(e => events.some(a => a.id === e.eventId));
-      if (previous) eventId = previous.eventId;
-      const selected = prompt("Digite o código do evento para carregar:\n" + events.map(e => e.id + " — " + e.name).join("\n"),eventId);
-      if (!selected || !events.some(e => e.id === selected.trim().toUpperCase())) throw new Error("Evento não selecionado ou não autorizado.");
-      eventId = selected.trim().toUpperCase();
-    }
+    const cached = await allEvents();
+    const previous = cached.find(e => events.some(a => a.id === e.eventId));
+    const eventId = previous?.eventId || events[0].id;
+    populateEventSelect(events,eventId);
     const selectedEvent = events.find(e => e.id === eventId);
     await loadFromServer(eventId,selectedEvent.name);
     setWorkspaceVisible(true);
@@ -269,17 +280,43 @@ $("loginForm").addEventListener("submit",async event => {
 $("resumeOffline").addEventListener("click",async () => {
   const events = await allEvents();
   if (!events.length) return;
-  let chosen = events[0];
-  if (events.length > 1) {
-    const id = prompt("Código do evento salvo:\n" + events.map(e => e.eventId + " — " + e.eventName).join("\n"),chosen.eventId);
-    chosen = events.find(e => e.eventId === String(id||"").trim().toUpperCase());
-    if (!chosen) return;
-  }
+  const chosen = events.sort((a,b) => String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
+  populateEventSelect(events.map(e => ({id:e.eventId,name:e.eventName})),chosen.eventId);
   await showCached(chosen.eventId);
 });
 $("refreshButton").addEventListener("click",async () => {
   try { await refreshList(); toast("Lista atualizada."); }
   catch(error) { toast(error.message); }
+});
+$("eventSelect").addEventListener("change",async () => {
+  const next = $("eventSelect").value;
+  if (cachedData?.queue?.length) {
+    $("eventSelect").value = activeEvent;
+    toast("Sincronize as retiradas pendentes antes de trocar de evento.");
+    return;
+  }
+  const previous = activeEvent;
+  const saved = await readEvent(next);
+  if (saved) {
+    await showCached(next);
+    if (session && navigator.onLine) {
+      try { await refreshList(); } catch(error) { toast("Lista local aberta; atualização online falhou: " + error.message); }
+    }
+    return;
+  }
+  if (!session || !navigator.onLine) {
+    $("eventSelect").value = previous || "";
+    toast("Este evento ainda não foi baixado neste aparelho.");
+    return;
+  }
+  try {
+    const event = availableEvents.find(item => item.id === next);
+    await loadFromServer(next,event?.name || next);
+    setWorkspaceVisible(true);
+  } catch(error) {
+    $("eventSelect").value = previous || "";
+    toast(error.message);
+  }
 });
 $("syncButton").addEventListener("click",syncQueue);
 $("loginAgain").addEventListener("click",openLogin);
@@ -360,6 +397,7 @@ document.addEventListener("visibilitychange",() => { if (!document.hidden) { set
     if (saved.length) {
       const last = saved.sort((a,b) => String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
       $("offlineResume").querySelector("p").textContent = "Lista salva: " + (last.eventName || last.eventId) + ". " + (last.queue?.length || 0) + " retirada(s) aguardando envio.";
+      populateEventSelect(saved.map(e => ({id:e.eventId,name:e.eventName})),last.eventId);
       if (!navigator.onLine) await showCached(last.eventId);
     }
     setNetwork();
