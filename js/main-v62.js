@@ -343,6 +343,17 @@ async function apiPost(
 
     return j.dados;
   }
+  if (["listarRevisoesDocumentos","decidirRevisaoDocumento"].includes(action)) {
+    const endpointAction = action === "listarRevisoesDocumentos" ? "listar" : String(payload.action || "");
+    const r = await fetch(`${WORKER_API_URL}/admin/document-reviews`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, action: endpointAction })
+    });
+    const result = await r.json().catch(() => ({}));
+    if (!r.ok || !result.sucesso) throw Error(result.mensagem || "Não foi possível processar a revisão documental.");
+    return result.dados || {};
+  }
+
 	if (action === "reconciliarAnexos") {
     const r = await fetch(`${WORKER_API_URL}/admin/attachments/reconcile`, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -1014,6 +1025,9 @@ const titles = {
   patrocinios:
     ["FINANCEIRO", "Patrocínios"],
 
+  revisaoDocumentos:
+    ["INSCRIÇÕES", "Revisão de documentos"],
+
   anexos:
     ["SISTEMA", "Integridade dos anexos"],
 
@@ -1119,6 +1133,10 @@ if (page === "checklists") {
 
 if (page === "kits" && typeof carregarRetiradaKits === "function") {
   carregarRetiradaKits();
+}
+
+if (page === "revisaoDocumentos") {
+  carregarFilaRevisaoDocumentos_();
 }
 
 if (page === "anexos") {
@@ -10616,3 +10634,77 @@ document.getElementById("runAttachmentReconciliation")?.addEventListener("click"
     button.textContent = "EXECUTAR VERIFICAÇÃO";
   }
 });
+
+
+/* =====================================================
+   FILA DE REVISÃO DOCUMENTAL
+   ===================================================== */
+const rotulosTipoDocumentoRevisao_ = {
+  RG:"RG",CPF:"CPF",CERTIDAO:"Certidão",COMPROVANTE_RESIDENCIA:"Comprovante de residência"
+};
+function renderizarFilaRevisaoDocumentos_(documentos) {
+  const body=document.getElementById("documentReviewsRows");
+  if(!body)return;
+  const items=Array.isArray(documentos)?documentos:[];
+  if(!items.length){body.innerHTML='<tr><td colspan="6" class="table-empty">Nenhum documento anexado encontrado para este evento.</td></tr>';return;}
+  body.innerHTML=items.map(item=>{
+    const status=String(item.status||"PENDENTE").toUpperCase();
+    const statusLabel=status==="APROVADO"?"APROVADO":status==="RECUSADO"?"RECUSADO":"PENDENTE";
+    const statusClass=status==="APROVADO"?"status-paid":status==="RECUSADO"?"status-other":"status-waiting";
+    return `<tr>
+      <td><strong>${escUser(item.atleta||"—")}</strong><small style="display:block;color:var(--muted)">Inscrição ${escUser(item.numeroInscricao||"—")} · ${escUser(item.categoria||"—")}</small></td>
+      <td>${escUser(rotulosTipoDocumentoRevisao_[item.tipo]||item.tipo||"Anexo")}</td>
+      <td><button type="button" class="action" data-review-file="${escUser(item.fileId||"")}" ${item.fileId?"":"disabled"}>${escUser(item.nomeArquivo||"VER ARQUIVO")}</button></td>
+      <td><span class="status-pill ${statusClass}">${statusLabel}</span></td>
+      <td>${status==="RECUSADO"?`<strong>${escUser(item.motivo||"")}</strong><small style="display:block;color:var(--muted)">Reenvio até ${escUser(item.prazo||"—")}</small>`:status==="APROVADO"?`<small>Revisado por ${escUser(item.revisadoPor||"—")}</small>`:"Aguardando análise"}</td>
+      <td>${status==="PENDENTE"?`<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="action" data-review-approve="${escUser(item.reviewId)}">APROVAR</button><button type="button" class="action" data-review-reject="${escUser(item.reviewId)}">RECUSAR</button></div>`:"—"}</td>
+    </tr>`;
+  }).join("");
+  body.querySelectorAll("[data-review-file]").forEach(button=>button.addEventListener("click",async()=>{
+    const fileId=button.dataset.reviewFile,session=getSession();
+    if(!fileId||!session?.token)return;
+    const old=button.textContent;button.disabled=true;button.textContent="ABRINDO...";
+    try{
+      const response=await fetch(`${WORKER_API_URL}/admin/registration-file?fileId=${encodeURIComponent(fileId)}&evento=${encodeURIComponent(EVENTO_ATUAL)}`,{headers:{Authorization:"Bearer "+session.token}});
+      if(!response.ok)throw new Error("Não foi possível abrir o documento.");
+      const blob=await response.blob(),url=URL.createObjectURL(blob),tab=window.open(url,"_blank","noopener");
+      if(!tab)notificar("warning","POP-UP BLOQUEADO","Permita a abertura de documentos para visualizar o arquivo.");
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }catch(error){notificar("error","ERRO AO ABRIR ARQUIVO",error.message||"Tente novamente.");}
+    finally{button.disabled=false;button.textContent=old;}
+  }));
+  body.querySelectorAll("[data-review-approve]").forEach(button=>button.addEventListener("click",async()=>{
+    if(!(await confirmarAcaoModal_("Confirma que este documento está correto e pode ser aprovado?",{titulo:"Aprovar documento",confirmarTexto:"APROVAR"})))return;
+    await executarDecisaoRevisaoDocumento_(button.dataset.reviewApprove,"aprovar","");
+  }));
+  body.querySelectorAll("[data-review-reject]").forEach(button=>button.addEventListener("click",async()=>{
+    const motivo=window.prompt("Informe o motivo da recusa. O atleta receberá esta justificativa por e-mail:");
+    if(motivo===null)return;
+    if(motivo.trim().length<5){notificar("warning","MOTIVO OBRIGATÓRIO","Informe pelo menos 5 caracteres.");return;}
+    await executarDecisaoRevisaoDocumento_(button.dataset.reviewReject,"recusar",motivo.trim());
+  }));
+}
+async function carregarFilaRevisaoDocumentos_(){
+  const status=document.getElementById("documentReviewsStatus"),body=document.getElementById("documentReviewsRows"),session=getSession();
+  if(!status||!body)return;
+  if(!session?.token){status.textContent="Faça login novamente para consultar a fila.";return;}
+  status.textContent="Carregando documentos do evento "+EVENTO_ATUAL+"...";
+  body.innerHTML='<tr><td colspan="6" class="table-empty">Carregando...</td></tr>';
+  try{
+    const result=await apiPost("listarRevisoesDocumentos",{token:session.token,evento:EVENTO_ATUAL});
+    const items=result.documentos||[];
+    const pendentes=items.filter(x=>String(x.status).toUpperCase()==="PENDENTE").length;
+    const recusados=items.filter(x=>String(x.status).toUpperCase()==="RECUSADO").length;
+    status.textContent=items.length+" documento(s) na fila/histórico · "+pendentes+" pendente(s) · "+recusados+" aguardando reenvio.";
+    renderizarFilaRevisaoDocumentos_(items);
+  }catch(error){status.textContent=error.message||"Não foi possível carregar a fila.";body.innerHTML='<tr><td colspan="6" class="table-empty">Falha ao carregar documentos.</td></tr>';if(/sessão inválida|expirada/i.test(error.message||"")){clearSession();showLogin();}}
+}
+async function executarDecisaoRevisaoDocumento_(reviewId,action,motivo){
+  try{
+    const session=getSession();
+    await apiPost("decidirRevisaoDocumento",{token:session.token,evento:EVENTO_ATUAL,reviewId,action,motivo});
+    notificar("success",action==="aprovar"?"DOCUMENTO APROVADO":"DOCUMENTO RECUSADO",action==="aprovar"?"A aprovação foi registrada.":"A recusa e o prazo foram registrados; o aviso por e-mail foi solicitado.");
+    await carregarFilaRevisaoDocumentos_();
+  }catch(error){notificar("error","FALHA NA REVISÃO",error.message||"Tente novamente.");}
+}
+document.getElementById("refreshDocumentReviews")?.addEventListener("click",carregarFilaRevisaoDocumentos_);
