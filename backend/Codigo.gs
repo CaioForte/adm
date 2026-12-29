@@ -5170,7 +5170,7 @@ function validarInscricao_(token, id) {
    ===================================================== */
 function obterPastaEventoModuloRegistro_(evento, modulo, registro, criar) {
   const eventoSeguro = String(evento || "").trim().toUpperCase();
-  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínio", PERCURSO:"Percurso", CHECKLIST:"Checklist", RETIRADA_KITS:"Retirada de kits" };
+  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínio", PERCURSO:"Percurso", CHECKLIST:"Checklist", CHECKIN:"Check-in" };
   const moduloSeguro = String(modulo || "").trim().toUpperCase();
   const registroSeguro = String(registro || "").trim();
   if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para armazenamento do anexo.");
@@ -5230,10 +5230,11 @@ function garantirArquivoPrivadoDrive_(arquivo) {
   return arquivo;
 }
 
-function obterPastaRetiradaKitWorker_(evento, registrationId, criar) {
-  const id = String(registrationId || "").trim();
-  if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) throw new Error("Identificador da inscrição inválido para a foto de retirada.");
-  return obterPastaEventoModuloRegistro_(evento, "RETIRADA_KITS", "Inscricao-" + id, criar);
+function obterPastaRetiradaKitWorker_(evento, registrationNumber, criar) {
+  const numero = String(registrationNumber || "").trim();
+  if (!/^\\d+(?:-[12])?$/.test(numero)) throw new Error("Número da inscrição inválido para a foto de retirada.");
+  // Mantém o número individual: 001 para inscrição simples e 001-1 / 001-2 para duplas.
+  return obterPastaEventoModuloRegistro_(evento, "CHECKIN", "Checkin" + numero, criar);
 }
 
 function uploadKitPickupPhotoWorker_(body) {
@@ -5249,7 +5250,7 @@ function uploadKitPickupPhotoWorker_(body) {
   const bytes = Utilities.base64Decode(base64);
   if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("A foto deve ter no máximo 5 MB.");
   validarAssinaturaArquivo_(bytes,mimeType);
-  const folder = obterPastaRetiradaKitWorker_(evento,registrationId,true);
+  const folder = obterPastaRetiradaKitWorker_(evento,registrationNumber,true);
   const blob = Utilities.newBlob(bytes,mimeType,fileName);
   const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
   return {fileId:file.getId(),nome:file.getName(),mimeType:file.getMimeType(),tamanho:file.getSize(),evento,registrationId};
@@ -5257,10 +5258,10 @@ function uploadKitPickupPhotoWorker_(body) {
 
 function obterKitPickupPhotoWorker_(body) {
   const evento = String(body.eventId || "").trim().toUpperCase();
-  const registrationId = String(body.registrationId || "").trim();
+  const registrationNumber = String(body.registrationNumber || "").trim();
   const fileId = String(body.fileId || "").trim();
   if (!fileId) throw new Error("Arquivo da foto não informado.");
-  const folder = obterPastaRetiradaKitWorker_(evento,registrationId,false);
+  const folder = obterPastaRetiradaKitWorker_(evento,registrationNumber,false);
   if (!folder) throw new Error("Pasta da retirada não encontrada.");
   const file = obterArquivoDaPastaRegistro_(folder,fileId);
   if (!file || file.isTrashed()) throw new Error("A foto não pertence à retirada informada ou não está disponível.");
