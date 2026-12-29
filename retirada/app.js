@@ -99,8 +99,11 @@ function render() {
   $("totalCount").textContent = athletes.length.toLocaleString("pt-BR");
   $("deliveredCount").textContent = delivered.toLocaleString("pt-BR");
   $("pendingCount").textContent = Math.max(0,athletes.length-delivered).toLocaleString("pt-BR");
-  $("syncTitle").textContent = queue.length ? queue.length + " retirada(s) aguardando envio" : "Tudo atualizado";
-  $("syncDescription").textContent = queue.length ? "As fotos estão salvas neste aparelho e serão enviadas quando houver conexão." : "Nenhuma retirada aguardando sincronização.";
+  const confirmed = athletes.filter(a => a.retirado).length;
+  $("syncTitle").textContent = queue.length ? "Atenção: " + queue.length + " retirada(s) aguardando envio" : "Tudo atualizado";
+  $("syncDescription").textContent = queue.length
+    ? queue.length + " registro(s) e foto(s) ainda estão somente neste aparelho. " + confirmed + " retirada(s) já foram confirmadas no servidor. Não limpe os dados do app."
+    : confirmed + " retirada(s) confirmadas no servidor. Nenhuma retirada aguardando sincronização.";
   $("syncButton").textContent = queue.length ? "SINCRONIZAR (" + queue.length + ")" : "SINCRONIZADO";
   $("syncButton").disabled = !navigator.onLine || !session || !queue.length;
   $("eventName").textContent = cachedData.eventName || cachedData.eventId;
@@ -274,6 +277,10 @@ $("loginForm").addEventListener("submit",async event => {
     setWorkspaceVisible(true);
     $("password").value = "";
     $("loginPanel").hidden = true;
+    if (cachedData?.queue?.length) {
+      toast("Acesso renovado. Retomando a sincronização das retiradas pendentes.");
+      syncQueue();
+    }
   } catch (error) {
     $("loginError").textContent = error.message || "Falha no login.";
     $("loginError").hidden = false;
@@ -330,7 +337,11 @@ $("eventSelect").addEventListener("change",async () => {
   }
 });
 $("syncButton").addEventListener("click",syncQueue);
-$("loginAgain").addEventListener("click",openLogin);
+$("loginAgain").addEventListener("click",() => {
+  const pending = cachedData?.queue?.length || 0;
+  if (pending && !confirm("Existem " + pending + " retirada(s) aguardando sincronização. Elas continuarão salvas neste aparelho. Deseja abrir o login para renovar o acesso e enviar os registros?")) return;
+  openLogin();
+});
 $("search").addEventListener("input",render);
 $("filter").addEventListener("change",render);
 $("athleteList").addEventListener("click",event => {
@@ -401,6 +412,17 @@ $("clearCache").addEventListener("click",async () => {
 $("loginForm").addEventListener("input",() => $("loginError").hidden = true);
 window.addEventListener("online",() => { setNetwork(); if (session && cachedData?.queue?.length) syncQueue(); });
 window.addEventListener("offline",setNetwork);
+window.addEventListener("beforeunload",event => {
+  if (cachedData?.queue?.length) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+// Alguns navegadores não disparam o evento "online" em todas as retomadas.
+// Enquanto o app estiver aberto, fazemos novas tentativas sem apagar a fila local.
+setInterval(() => {
+  if (!document.hidden && navigator.onLine && session && cachedData?.queue?.length) syncQueue();
+},30000);
 document.addEventListener("visibilitychange",() => { if (!document.hidden) { setNetwork(); if (navigator.onLine && session && cachedData?.queue?.length) syncQueue(); } });
 
 (async function init() {
