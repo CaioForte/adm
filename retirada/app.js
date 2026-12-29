@@ -155,6 +155,95 @@ function getDeviceId() {
   }
   return id;
 }
+function randomBytes(length=32) {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return bytes;
+}
+function base64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+}
+function fromBase64url(value) {
+  const normalized = value.replace(/-/g,"+").replace(/_/g,"/");
+  const binary = atob(normalized + "=".repeat((4-normalized.length%4)%4));
+  return Uint8Array.from(binary,char=>char.charCodeAt(0));
+}
+async function enableBiometric() {
+  if (!window.PublicKeyCredential || !navigator.credentials?.create || !window.isSecureContext) {
+    throw new Error("Este navegador não oferece autenticação biométrica compatível. Use a senha normalmente.");
+  }
+  if (PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable &&
+      !(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())) {
+    throw new Error("Este aparelho não disponibiliza biometria ou bloqueio seguro compatível.");
+  }
+  const challenge = randomBytes();
+  const userId = randomBytes(16);
+  const credential = await navigator.credentials.create({
+    publicKey:{
+      challenge,
+      rp:{name:"Itaitinga MTB Race - Retirada de Kits",id:location.hostname},
+      user:{id:userId,name:cachedData.operator?.email || "operador",displayName:cachedData.operator?.name || "Operador"},
+      pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+      authenticatorSelection:{
+        authenticatorAttachment:"platform",
+        residentKey:"discouraged",
+        userVerification:"required"
+      },
+      timeout:60000,
+      attestation:"none"
+    }
+  });
+  if (!credential) throw new Error("Não foi possível cadastrar a biometria neste aparelho.");
+  cachedData.biometric = {
+    credentialId:base64url(new Uint8Array(credential.rawId)),
+    rpId:location.hostname,
+    createdAt:new Date().toISOString()
+  };
+  await saveEvent(cachedData);
+  toast("Desbloqueio biométrico ativado neste aparelho.");
+  render();
+}
+async function verifyBiometric(data) {
+  if (!data?.biometric?.credentialId) return true;
+  if (!navigator.credentials?.get || !window.isSecureContext) throw new Error("A autenticação biométrica não está disponível neste navegador.");
+  const challenge = randomBytes();
+  const assertion = await navigator.credentials.get({
+    publicKey:{
+      challenge,
+      rpId:data.biometric.rpId || location.hostname,
+      allowCredentials:[{type:"public-key",id:fromBase64url(data.biometric.credentialId)}],
+      userVerification:"required",
+      timeout:60000
+    }
+  });
+  if (!assertion) throw new Error("A autenticação biométrica não foi concluída.");
+  const clientData = JSON.parse(new TextDecoder().decode(assertion.response.clientDataJSON));
+  if (clientData.type !== "webauthn.get" ||
+      clientData.challenge !== base64url(challenge) ||
+      clientData.origin !== location.origin) {
+    throw new Error("Não foi possível validar a autenticação deste aparelho.");
+  }
+  const authData = new Uint8Array(assertion.response.authenticatorData);
+  const expectedRpHash = new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data.biometric.rpId || location.hostname)));
+  const actualRpHash = authData.slice(0,32);
+  const sameRp = expectedRpHash.every((byte,index)=>byte===actualRpHash[index]);
+  const flags = authData[32] || 0;
+  const userPresent = Boolean(flags & 0x01);
+  const userVerified = Boolean(flags & 0x04);
+  const sameCredential = base64url(new Uint8Array(assertion.rawId)) === data.biometric.credentialId;
+  if (!sameRp || !userPresent || !userVerified || !sameCredential) {
+    throw new Error("O aparelho não confirmou a biometria. Tente novamente ou entre com sua senha quando houver internet.");
+  }
+  return true;
+}
+async function openSavedEventWithBiometric(eventId) {
+  const data = await readEvent(eventId);
+  if (!data) throw new Error("Não há lista salva neste aparelho.");
+  await verifyBiometric(data);
+  await showCached(eventId);
+}
 async function prepareOfflineAuthorization(eventId) {
   if (!session || !navigator.onLine) throw new Error("Conecte-se à internet para preparar a autorização offline.");
   // Não substitui uma autorização que ainda protege retiradas pendentes:
@@ -332,13 +421,30 @@ $("loginForm").addEventListener("submit",async event => {
     button.textContent = "ENTRAR E CARREGAR LISTA";
   }
 });
+$("biometricUnlock").addEventListener("click",async () => {
+  const saved = await allEvents();
+  if (!saved.length) return;
+  const last = saved.sort((a,b) => String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
+  const button = $("biometricUnlock");
+  button.disabled = true;
+  try {
+    await openSavedEventWithBiometric(last.eventId);
+    if (navigator.onLine && cachedData?.queue?.length) syncQueue();
+  } catch(error) {
+    toast(error.message || "Biometria não confirmada.");
+  } finally { button.disabled = false; }
+});
 $("resumeOffline").addEventListener("click",async () => {
   const events = await allEvents();
   if (!events.length) return;
   const chosen = events.sort((a,b) => String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
   populateEventSelect(events.map(e => ({id:e.eventId,name:e.eventName})),chosen.eventId);
-  await showCached(chosen.eventId);
-  if (navigator.onLine && cachedData?.queue?.length) syncQueue();
+  try {
+    await openSavedEventWithBiometric(chosen.eventId);
+    if (navigator.onLine && cachedData?.queue?.length) syncQueue();
+  } catch(error) {
+    toast(error.message || "Não foi possível desbloquear a lista salva.");
+  }
 });
 $("refreshButton").addEventListener("click",async () => {
   try { await refreshList(); toast("Lista atualizada."); }
@@ -381,6 +487,13 @@ $("eventSelect").addEventListener("change",async () => {
   }
 });
 $("syncButton").addEventListener("click",syncQueue);
+$("enableBiometric").addEventListener("click",async () => {
+  const button = $("enableBiometric");
+  button.disabled = true;
+  try { await enableBiometric(); }
+  catch(error) { toast(error.message || "Não foi possível ativar a biometria."); }
+  finally { button.disabled = false; }
+});
 $("loginAgain").addEventListener("click",() => {
   const pending = cachedData?.queue?.length || 0;
   if (pending && !confirm("Existem " + pending + " retirada(s) aguardando sincronização. Elas continuarão salvas neste aparelho. Deseja abrir o login para renovar o acesso e enviar os registros?")) return;
@@ -484,7 +597,22 @@ document.addEventListener("visibilitychange",() => { if (!document.hidden) { set
       const last = saved.sort((a,b) => String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")))[0];
       $("offlineResume").querySelector("p").textContent = "Lista salva: " + (last.eventName || last.eventId) + ". " + (last.queue?.length || 0) + " retirada(s) aguardando envio.";
       populateEventSelect(saved.map(e => ({id:e.eventId,name:e.eventName})),last.eventId);
-      if (!navigator.onLine) await showCached(last.eventId);
+      if (last.biometric?.credentialId) {
+        $("offlineResume").hidden = false;
+        $("offlineResume").querySelector("p").textContent = "Lista salva: " + (last.eventName || last.eventId) + ". " + (last.queue?.length || 0) + " retirada(s) aguardando envio.";
+        $("biometricUnlock").hidden = false;
+        $("resumeOffline").hidden = true;
+      }
+      if (!navigator.onLine) {
+        if (last.biometric?.credentialId) {
+          $("offlineResume").hidden = false;
+          $("offlineResume").querySelector("p").textContent = "Lista salva: " + (last.eventName || last.eventId) + ". Desbloqueie com a biometria para continuar offline.";
+          $("biometricUnlock").hidden = false;
+          $("resumeOffline").hidden = true;
+        } else {
+          await showCached(last.eventId);
+        }
+      }
     }
     setNetwork();
     if (navigator.storage?.persist) {
