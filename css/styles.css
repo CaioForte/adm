@@ -4004,3 +4004,19 @@ h1{
         grid-row: 2;
     }
 }
+
+
+/* Indicador de carregamento da foto no comprovante de retirada */
+.kit-pickup-spinner {
+    display: inline-block;
+    width: 17px;
+    height: 17px;
+    flex: 0 0 17px;
+    border: 2px solid #d7e0e4;
+    border-top-color: var(--green2);
+    border-radius: 50%;
+    animation: kitPickupSpin .75s linear infinite;
+}
+@keyframes kitPickupSpin {
+    to { transform: rotate(360deg); }
+}
