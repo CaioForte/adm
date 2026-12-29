@@ -1889,8 +1889,27 @@
     <div class="registration-body">
       <div id="kitPickupAthlete" class="panel" style="padding:14px;margin-bottom:16px;"></div>
       <div id="kitPickupCaptureArea">
-        <label for="kitPickupPhoto" style="display:block;font-weight:800;margin-bottom:8px;">FOTO DE QUEM ESTÁ RECEBENDO *</label>
-        <input id="kitPickupPhoto" type="file" accept="image/*" capture="environment">
+        <label style="display:flex;align-items:center;gap:9px;font-weight:700;margin-bottom:14px;">
+          <input id="kitPickupSelf" type="checkbox" checked style="width:18px;height:18px;">
+          Quem está retirando é o próprio atleta?
+        </label>
+        <div id="kitPickupOtherWrap" hidden style="margin-bottom:14px;">
+          <label for="kitPickupOtherName" style="display:block;font-weight:800;margin-bottom:6px;">NOME DE QUEM ESTÁ RETIRANDO *</label>
+          <input id="kitPickupOtherName" type="text" maxlength="120" autocomplete="name" placeholder="Informe o nome completo" style="width:100%;">
+        </div>
+        <label style="display:block;font-weight:800;margin-bottom:8px;">FOTO DE QUEM ESTÁ RECEBENDO *</label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <button type="button" class="modal-secondary" id="kitPickupOpenCamera">ABRIR CÂMERA</button>
+          <label for="kitPickupPhoto" class="modal-secondary" style="display:inline-flex;align-items:center;cursor:pointer;">ESCOLHER FOTO</label>
+        </div>
+        <input id="kitPickupPhoto" type="file" accept="image/*" hidden>
+        <div id="kitPickupCameraArea" hidden style="margin:10px 0;">
+          <video id="kitPickupVideo" autoplay playsinline muted style="display:block;width:100%;max-height:320px;background:#111;border-radius:12px;object-fit:contain;"></video>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button type="button" class="modal-primary" id="kitPickupTakePhoto">TIRAR FOTO</button>
+            <button type="button" class="modal-secondary" id="kitPickupCloseCamera">CANCELAR CÂMERA</button>
+          </div>
+        </div>
         <small style="display:block;color:var(--muted);margin-top:6px;">A foto é obrigatória e será armazenada de forma privada no Google Drive.</small>
         <img id="kitPickupPreview" alt="Prévia da foto da retirada" hidden style="display:block;max-width:100%;max-height:320px;object-fit:contain;margin:14px auto;border-radius:12px;">
       </div>
