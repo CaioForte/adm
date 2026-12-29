@@ -157,6 +157,9 @@ function getDeviceId() {
 }
 async function prepareOfflineAuthorization(eventId) {
   if (!session || !navigator.onLine) throw new Error("Conecte-se à internet para preparar a autorização offline.");
+  // Não substitui uma autorização que ainda protege retiradas pendentes:
+  // os horários da fila pertencem à janela original de 24 horas.
+  if (cachedData?.queue?.length && cachedData.offlineAuth?.token) return;
   const authorization = await api("/admin/kit-pickup-offline-auth",{
     token:session.token,evento:eventId,device_id:getDeviceId()
   });
