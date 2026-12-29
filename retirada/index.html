@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14251f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Retirada de Kits — Itaitinga MTB Race</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="../assets/favicon.png">
+<link rel="apple-touch-icon" href="../assets/favicon.png">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="mark">MTB</span><span><b>ITAITINGA MTB RACE</b><small>RETIRADA DE KITS</small></span></div>
+  <span id="network" class="network offline">● Offline</span>
+</header>
+<main>
+  <section id="loginPanel" class="panel login-panel">
+    <p class="eyebrow">ACESSO AUTORIZADO</p>
+    <h1>Controle de retirada</h1>
+    <p class="muted">Entre enquanto estiver conectado para baixar a lista do evento e preparar o aplicativo para uso offline.</p>
+    <form id="loginForm">
+      <label>E-mail<input id="email" type="email" autocomplete="username" required placeholder="seu@email.com"></label>
+      <label>Senha<input id="password" type="password" autocomplete="current-password" required placeholder="Sua senha"></label>
+      <button class="primary" id="loginButton">ENTRAR E CARREGAR LISTA</button>
+      <p id="loginError" class="error" hidden></p>
+    </form>
+    <div id="offlineResume" class="offline-resume" hidden>
+      <p>Existe uma lista salva neste aparelho. Você pode continuar as retiradas offline.</p>
+      <button id="resumeOffline" class="secondary">ABRIR LISTA SALVA</button>
+    </div>
+  </section>
+
+  <section id="workspace" hidden>
+    <div class="eventbar panel">
+      <div><small>EVENTO CARREGADO</small><b id="eventName">—</b></div>
+      <select id="eventSelect" aria-label="Selecionar evento" hidden></select>
+      <button id="refreshButton" class="icon-button" title="Atualizar lista" aria-label="Atualizar lista">↻</button>
+    </div>
+    <div class="statusline">
+      <span id="operatorLabel"></span>
+      <span id="lastSync"></span>
+    </div>
+    <div class="summary">
+      <article><small>LIBERADOS</small><b id="totalCount">0</b></article>
+      <article><small>RETIRADOS</small><b id="deliveredCount">0</b></article>
+      <article><small>PENDENTES</small><b id="pendingCount">0</b></article>
+    </div>
+    <div class="sync-panel panel">
+      <div><b id="syncTitle">Tudo atualizado</b><small id="syncDescription">Nenhuma retirada aguardando sincronização.</small></div>
+      <button id="syncButton" class="primary" disabled>SINCRONIZAR</button>
+    </div>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Buscar atleta, inscrição, placa ou categoria">
+      <select id="filter"><option value="todos">Todos</option><option value="pendentes">Aguardando retirada</option><option value="retirados">Kit retirado</option></select>
+    </div>
+    <div id="athleteList" class="athlete-list"></div>
+    <div class="bottom-actions">
+      <button id="loginAgain" class="secondary">ENTRAR / ATUALIZAR ACESSO</button>
+      <button id="clearCache" class="text-button">Encerrar e limpar dados deste aparelho</button>
+    </div>
+  </section>
+</main>
+
+<dialog id="pickupDialog">
+  <form id="pickupForm" method="dialog">
+    <div class="dialog-head"><div><small>CONFIRMAR ENTREGA</small><h2 id="pickupAthleteName">Atleta</h2></div><button type="button" id="closeDialog" class="close">×</button></div>
+    <p id="pickupAthleteMeta" class="muted"></p>
+    <label class="check"><input id="selfPickup" type="checkbox" checked> Quem está retirando é o próprio atleta?</label>
+    <label id="otherNameWrap" hidden>Nome de quem está retirando *<input id="otherName" maxlength="120" placeholder="Nome completo"></label>
+    <div class="photo-block">
+      <b>FOTO DE QUEM ESTÁ RECEBENDO *</b>
+      <p class="muted">A foto será guardada no aparelho e enviada ao Google Drive quando houver conexão.</p>
+      <label class="photo-button" for="photoInput">📷 ABRIR CÂMERA / ESCOLHER FOTO</label>
+      <input id="photoInput" type="file" accept="image/*" capture="environment" required>
+      <img id="photoPreview" alt="Prévia da foto" hidden>
+    </div>
+    <p id="pickupError" class="error" hidden></p>
+    <div class="dialog-actions"><button type="button" id="cancelPickup" class="secondary">CANCELAR</button><button type="submit" id="savePickup" class="primary">SALVAR RETIRADA</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="./app.js"></script>
+</body>
+</html>
