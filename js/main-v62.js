@@ -10711,22 +10711,7 @@ function renderizarFilaRevisaoDocumentos_(documentos) {
       <td>${status==="PENDENTE"?`<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="action" data-review-approve="${escUser(item.reviewId)}">APROVAR</button><button type="button" class="action" data-review-reject="${escUser(item.reviewId)}">RECUSAR</button></div>`:"—"}</td>
     </tr>`;
   }).join("");
-  body.querySelectorAll("[data-review-file]").forEach(button=>button.addEventListener("click",async()=>{
-    const fileId=button.dataset.reviewFile,session=getSession();
-    if(!fileId||!session?.token)return;
-    const tab=window.open("about:blank","_blank");
-    if(!tab){notificar("warning","POP-UP BLOQUEADO","Permita a abertura de documentos para visualizar o arquivo.");return;}
-    tab.opener=null;
-    const old=button.textContent;button.disabled=true;button.textContent="ABRINDO...";
-    try{
-      const response=await fetch(`${WORKER_API_URL}/admin/registration-file?fileId=${encodeURIComponent(fileId)}&evento=${encodeURIComponent(EVENTO_ATUAL)}`,{headers:{Authorization:"Bearer "+session.token}});
-      if(!response.ok)throw new Error("Não foi possível abrir o documento.");
-      const blob=await response.blob(),url=URL.createObjectURL(blob);
-      tab.location.href=url;
-      setTimeout(()=>URL.revokeObjectURL(url),60000);
-    }catch(error){tab.close();notificar("error","ERRO AO ABRIR ARQUIVO",error.message||"Tente novamente.");}
-    finally{button.disabled=false;button.textContent=old;}
-  }));
+  body.querySelectorAll("[data-review-file]").forEach(button=>button.addEventListener("click",()=>visualizarAnexoRevisaoDocumento_(button)));
   body.querySelectorAll("[data-review-approve]").forEach(button=>button.addEventListener("click",async()=>{
     if(!(await confirmarAcaoModal_("Confirma que este documento está correto e pode ser aprovado?",{titulo:"Aprovar documento",confirmarTexto:"APROVAR"})))return;
     await executarDecisaoRevisaoDocumento_(button.dataset.reviewApprove,"aprovar","");
