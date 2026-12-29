@@ -3192,6 +3192,18 @@ case "getSponsorshipAttachmentWorker": {
   return resposta_(true, obterAnexoPatrocinioWorker_(body));
 }
 
+case "uploadKitPickupPhotoWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, uploadKitPickupPhotoWorker_(body));
+}
+
+case "getKitPickupPhotoWorker": {
+  const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
+  if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
+  return resposta_(true, obterKitPickupPhotoWorker_(body));
+}
+
 case "uploadChecklistAttachmentWorker": {
   const esperado = PropertiesService.getScriptProperties().getProperty("CLOUDFLARE_UPLOAD_SECRET");
   if (!esperado || String(body.internalSecret || "") !== esperado) throw new Error("Solicitação interna não autorizada.");
@@ -5158,7 +5170,7 @@ function validarInscricao_(token, id) {
    ===================================================== */
 function obterPastaEventoModuloRegistro_(evento, modulo, registro, criar) {
   const eventoSeguro = String(evento || "").trim().toUpperCase();
-  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínio", PERCURSO:"Percurso", CHECKLIST:"Checklist" };
+  const modulosPermitidos = { INSCRICOES:"Inscrições", DESPESAS:"Despesas", PATROCINIOS:"Patrocínio", PERCURSO:"Percurso", CHECKLIST:"Checklist", RETIRADA_KITS:"Retirada de kits" };
   const moduloSeguro = String(modulo || "").trim().toUpperCase();
   const registroSeguro = String(registro || "").trim();
   if (!/^[A-Z0-9_-]{1,100}$/.test(eventoSeguro)) throw new Error("Evento inválido para armazenamento do anexo.");
@@ -5216,6 +5228,44 @@ function garantirArquivoPrivadoDrive_(arquivo) {
     throw new Error("Não foi possível aplicar a política de acesso privado ao anexo. O arquivo foi preservado para conferência administrativa. ID: " + fileId);
   }
   return arquivo;
+}
+
+function obterPastaRetiradaKitWorker_(evento, registrationId, criar) {
+  const id = String(registrationId || "").trim();
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) throw new Error("Identificador da inscrição inválido para a foto de retirada.");
+  return obterPastaEventoModuloRegistro_(evento, "RETIRADA_KITS", "Inscricao-" + id, criar);
+}
+
+function uploadKitPickupPhotoWorker_(body) {
+  const evento = String(body.eventId || "").trim().toUpperCase();
+  const registrationId = String(body.registrationId || "").trim();
+  const registrationNumber = String(body.registrationNumber || "").trim();
+  const fileName = String(body.fileName || "foto-retirada.jpg").replace(/[\\/\r\n\0]/g,"_").slice(0,180);
+  const mimeType = String(body.mimeType || "").toLowerCase();
+  const base64 = String(body.fileBase64 || "").trim();
+  if (!/^[A-Z0-9_-]{1,100}$/.test(evento) || !registrationId || !registrationNumber || !base64) throw new Error("Dados da foto de retirada incompletos.");
+  if (!["image/jpeg","image/png","image/webp"].includes(mimeType)) throw new Error("Formato de foto não permitido.");
+  if (base64.length > 7 * 1024 * 1024) throw new Error("Foto maior que 5 MB.");
+  const bytes = Utilities.base64Decode(base64);
+  if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error("A foto deve ter no máximo 5 MB.");
+  validarAssinaturaArquivo_(bytes,mimeType);
+  const folder = obterPastaRetiradaKitWorker_(evento,registrationId,true);
+  const blob = Utilities.newBlob(bytes,mimeType,fileName);
+  const file = garantirArquivoPrivadoDrive_(folder.createFile(blob));
+  return {fileId:file.getId(),nome:file.getName(),mimeType:file.getMimeType(),tamanho:file.getSize(),evento,registrationId};
+}
+
+function obterKitPickupPhotoWorker_(body) {
+  const evento = String(body.eventId || "").trim().toUpperCase();
+  const registrationId = String(body.registrationId || "").trim();
+  const fileId = String(body.fileId || "").trim();
+  if (!fileId) throw new Error("Arquivo da foto não informado.");
+  const folder = obterPastaRetiradaKitWorker_(evento,registrationId,false);
+  if (!folder) throw new Error("Pasta da retirada não encontrada.");
+  const file = obterArquivoDaPastaRegistro_(folder,fileId);
+  if (!file || file.isTrashed()) throw new Error("A foto não pertence à retirada informada ou não está disponível.");
+  const blob=file.getBlob(), bytes=blob.getBytes();
+  return {nome:file.getName(),mimeType:blob.getContentType()||file.getMimeType()||"image/jpeg",tamanho:bytes.length,base64:Utilities.base64Encode(bytes)};
 }
 
 function obterPastaInscricaoWorker_(evento, numero, criar) {
