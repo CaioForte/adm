@@ -7,6 +7,7 @@ let kitPickupRows_ = [];
 let kitPickupSelected_ = null;
 let kitPickupPhotoBlob_ = null;
 let kitPickupPreviewUrl_ = null;
+let kitPickupCameraStream_ = null;
 
 const KIT_PICKUP_API_ = "https://itaitinga-mtb-api.itaitingamtbrace.workers.dev";
 
@@ -115,6 +116,11 @@ function abrirModalRetiradaKit_(item) {
   kitPickupSelected_ = item;
   limparKitPickupPreview_();
   const modal = document.getElementById("kitPickupModal");
+  kitPickupStopCamera_();
+  const self = document.getElementById("kitPickupSelf");
+  if (self) self.checked = true;
+  document.getElementById("kitPickupOtherWrap").hidden = true;
+  document.getElementById("kitPickupOtherName").value = "";
   const capture = document.getElementById("kitPickupCaptureArea");
   const existing = document.getElementById("kitPickupExisting");
   const confirm = document.getElementById("confirmKitPickup");
@@ -131,7 +137,8 @@ function abrirModalRetiradaKit_(item) {
     existing.innerHTML = `
       <div style="display:grid;gap:8px;margin-top:8px;">
         <b>Retirada registrada</b>
-        <span>Responsável pela entrega: ${kitPickupEsc_(item.entreguePor || "—")}</span>
+        <span>Atleta/retirante: ${kitPickupEsc_(item.retiradoPor || item.nome || "—")}</span>
+        <span>Registrado por: ${kitPickupEsc_(item.entreguePor || "—")}</span>
         <span>Data e horário: ${kitPickupEsc_(kitPickupDate_(item.entregueEm))}</span>
         <img id="kitPickupExistingPhoto" alt="Foto de quem recebeu o kit" style="max-width:100%;max-height:420px;object-fit:contain;border-radius:12px;background:#f4f4f4;">
       </div>`;
@@ -165,6 +172,53 @@ function fecharModalRetiradaKit_() {
   kitPickupSelected_ = null;
   limparKitPickupPreview_();
 }
+
+function kitPickupStopCamera_() {
+  if (kitPickupCameraStream_) kitPickupCameraStream_.getTracks().forEach(track => track.stop());
+  kitPickupCameraStream_ = null;
+  const video = document.getElementById("kitPickupVideo");
+  if (video) video.srcObject = null;
+  const area = document.getElementById("kitPickupCameraArea");
+  if (area) area.hidden = true;
+}
+
+async function kitPickupStartCamera_() {
+  const error = document.getElementById("kitPickupError");
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("Câmera indisponível. Use um navegador atualizado e conexão segura (HTTPS).");
+    kitPickupStopCamera_();
+    kitPickupCameraStream_ = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+    const video = document.getElementById("kitPickupVideo");
+    video.srcObject = kitPickupCameraStream_;
+    document.getElementById("kitPickupCameraArea").hidden = false;
+    await video.play();
+    error.hidden = true;
+  } catch (e) {
+    kitPickupStopCamera_();
+    error.textContent = e.message || "Não foi possível acessar a câmera.";
+    error.hidden = false;
+  }
+}
+
+document.getElementById("kitPickupOpenCamera")?.addEventListener("click",kitPickupStartCamera_);
+document.getElementById("kitPickupCloseCamera")?.addEventListener("click",kitPickupStopCamera_);
+document.getElementById("kitPickupTakePhoto")?.addEventListener("click",async()=>{
+  const video=document.getElementById("kitPickupVideo");
+  if(!video?.videoWidth) return;
+  const canvas=document.createElement("canvas");
+  canvas.width=video.videoWidth; canvas.height=video.videoHeight;
+  canvas.getContext("2d").drawImage(video,0,0,canvas.width,canvas.height);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.88));
+  if(!blob) return;
+  try { await prepararFotoRetiradaKit_(new File([blob],"retirada-kit.jpg",{type:"image/jpeg"})); kitPickupStopCamera_(); }
+  catch(e) { const error=document.getElementById("kitPickupError"); error.textContent=e.message; error.hidden=false; }
+});
+
+document.getElementById("kitPickupSelf")?.addEventListener("change",event=>{
+  const other=document.getElementById("kitPickupOtherWrap");
+  other.hidden=event.target.checked;
+  if(event.target.checked) document.getElementById("kitPickupOtherName").value="";
+});
 
 async function prepararFotoRetiradaKit_(file) {
   if (!file) { limparKitPickupPreview_(); return; }
@@ -209,6 +263,13 @@ document.getElementById("confirmKitPickup")?.addEventListener("click", async () 
   const button = document.getElementById("confirmKitPickup");
   error.hidden = true;
   if (!item || !session?.token) return;
+  const isSelf = document.getElementById("kitPickupSelf")?.checked !== false;
+  const pickupName = isSelf ? String(item.nome || "").trim() : String(document.getElementById("kitPickupOtherName")?.value || "").trim();
+  if (!pickupName) {
+    error.textContent = "Informe o nome de quem está retirando o kit.";
+    error.hidden = false;
+    return;
+  }
   if (!kitPickupPhotoBlob_) {
     error.textContent = "A foto de quem está recebendo o kit é obrigatória.";
     error.hidden = false;
@@ -225,7 +286,7 @@ document.getElementById("confirmKitPickup")?.addEventListener("click", async () 
     });
     await kitPickupRequest_("/admin/kit-pickups",{
       token:session.token,evento:EVENTO_ATUAL,action:"registrar",
-      registration_id:item.id,mime_type:"image/jpeg",file_base64:base64
+      registration_id:item.id,mime_type:"image/jpeg",file_base64:base64,picked_up_by_name:pickupName
     });
     fecharModalRetiradaKit_();
     await carregarRetiradaKits();
