@@ -10693,6 +10693,89 @@ document.getElementById("runAttachmentReconciliation")?.addEventListener("click"
 const rotulosTipoDocumentoRevisao_ = {
   RG:"RG",CPF:"CPF",CERTIDAO:"Certidão",COMPROVANTE_RESIDENCIA:"Comprovante de residência"
 };
+let documentReviewFileObjectUrl_ = null;
+
+function fecharModalAnexoRevisaoDocumento_() {
+  const modal = document.getElementById("documentReviewFileModal");
+  if (modal) modal.remove();
+  if (documentReviewFileObjectUrl_) {
+    URL.revokeObjectURL(documentReviewFileObjectUrl_);
+    documentReviewFileObjectUrl_ = null;
+  }
+}
+
+async function visualizarAnexoRevisaoDocumento_(button) {
+  const fileId = String(button.dataset.reviewFile || "").trim();
+  const session = getSession();
+  if (!fileId || !session?.token) {
+    notificar("warning", "SESSÃO EXPIRADA", "Faça login novamente para visualizar o anexo.");
+    return;
+  }
+
+  fecharModalAnexoRevisaoDocumento_();
+  const modal = document.createElement("div");
+  modal.id = "documentReviewFileModal";
+  modal.style.cssText = "position:fixed;inset:0;z-index:10060;background:rgba(8,14,16,.82);display:flex;align-items:center;justify-content:center;padding:12px;";
+  modal.innerHTML = `
+    <section role="dialog" aria-modal="true" aria-label="Visualização do documento" style="width:min(100%,1050px);height:min(94vh,900px);background:#fff;border-radius:14px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 70px rgba(0,0,0,.4)">
+      <header style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid #e5e9e6;color:#172126">
+        <strong>Documento da inscrição</strong>
+        <div style="display:flex;align-items:center;gap:8px">
+          <a data-download-review-file aria-disabled="true" style="display:inline-flex;align-items:center;border-radius:8px;background:#1d292d;color:#fff;padding:9px 12px;font-weight:800;text-decoration:none;opacity:.55;pointer-events:none">BAIXAR</a>
+          <button type="button" data-close-review-file style="border:0;border-radius:8px;background:#edf1ef;color:#172126;padding:9px 12px;font-weight:800;cursor:pointer">FECHAR ×</button>
+        </div>
+      </header>
+      <div data-review-file-content style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px;color:#59645f;text-align:center">Carregando documento...</div>
+    </section>`;
+  document.body.appendChild(modal);
+  modal.addEventListener("click", event => {
+    if (event.target === modal || event.target.closest("[data-close-review-file]")) fecharModalAnexoRevisaoDocumento_();
+  });
+
+  const oldText = button.textContent;
+  button.disabled = true;
+  button.textContent = "CARREGANDO...";
+  try {
+    const response = await fetch(`${WORKER_API_URL}/admin/registration-file?fileId=${encodeURIComponent(fileId)}&evento=${encodeURIComponent(EVENTO_ATUAL)}`, {
+      headers: { Authorization: "Bearer " + session.token }
+    });
+    if (!response.ok) throw new Error("Não foi possível carregar o documento.");
+    const blob = await response.blob();
+    const mime = (blob.type || response.headers.get("content-type") || "").toLowerCase();
+    documentReviewFileObjectUrl_ = URL.createObjectURL(blob);
+
+    const disposition = response.headers.get("content-disposition") || "";
+    const encoded = disposition.match(/filename\\*=UTF-8''([^;]+)/i)?.[1];
+    const plain = disposition.match(/filename="?([^";]+)"?/i)?.[1];
+    let filename = "documento";
+    try { if (encoded) filename = decodeURIComponent(encoded); else if (plain) filename = plain; } catch (_) { filename = plain || "documento"; }
+
+    const download = modal.querySelector("[data-download-review-file]");
+    download.href = documentReviewFileObjectUrl_;
+    download.download = filename;
+    download.setAttribute("aria-disabled", "false");
+    download.style.opacity = "1";
+    download.style.pointerEvents = "auto";
+
+    const content = modal.querySelector("[data-review-file-content]");
+    if (mime.startsWith("image/")) {
+      content.innerHTML = '<img alt="Documento enviado pelo atleta" style="max-width:100%;max-height:100%;object-fit:contain">';
+      content.querySelector("img").src = documentReviewFileObjectUrl_;
+    } else if (mime.includes("pdf") || filename.toLowerCase().endsWith(".pdf")) {
+      content.innerHTML = '<iframe title="Documento em PDF" style="width:100%;height:100%;border:0;background:#f4f5f4"></iframe>';
+      content.querySelector("iframe").src = documentReviewFileObjectUrl_;
+    } else {
+      content.innerHTML = '<div><p>Este formato não possui visualização integrada.</p><p>Use o botão <strong>BAIXAR</strong>.</p></div>';
+    }
+  } catch (error) {
+    const content = modal.querySelector("[data-review-file-content]");
+    if (content) content.textContent = error.message || "Erro ao carregar documento.";
+  } finally {
+    button.disabled = false;
+    button.textContent = oldText;
+  }
+}
+
 function renderizarFilaRevisaoDocumentos_(documentos) {
   const body=document.getElementById("documentReviewsRows");
   if(!body)return;
