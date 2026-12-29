@@ -792,15 +792,25 @@ function showApp(s) {
   app.hidden = false;
 
   document.getElementById("userEmail").textContent = s?.administrador?.email || "";
+  const kitPickupOnly = s?.administrador?.kitPickupOnly === true;
   const podeGerenciarUsuarios = s?.administrador?.isSuperadmin === true;
+  document.querySelectorAll(".nav").forEach(nav => {
+    nav.style.display = kitPickupOnly ? (nav.dataset.page === "kits" ? "" : "none") : "";
+  });
   const navUsuarios = document.querySelector('.nav[data-page="usuarios"]');
-  if (navUsuarios) navUsuarios.style.display = podeGerenciarUsuarios ? "" : "none";
+  if (navUsuarios && !kitPickupOnly) navUsuarios.style.display = podeGerenciarUsuarios ? "" : "none";
   const navEventos = document.querySelector('.nav[data-page="eventos"]');
-  if (navEventos) navEventos.style.display = podeGerenciarUsuarios ? "" : "none";
-  const paginaUsuarios = document.getElementById("usuarios");
-  if (paginaUsuarios && !podeGerenciarUsuarios) paginaUsuarios.classList.remove("active");
-  const paginaEventos = document.getElementById("eventos");
-  if (paginaEventos && !podeGerenciarUsuarios) paginaEventos.classList.remove("active");
+  if (navEventos && !kitPickupOnly) navEventos.style.display = podeGerenciarUsuarios ? "" : "none";
+  if (kitPickupOnly) {
+    document.querySelectorAll(".page").forEach(pagina => {
+      if (pagina.id !== "kits") pagina.classList.remove("active");
+    });
+  } else {
+    const paginaUsuarios = document.getElementById("usuarios");
+    if (paginaUsuarios && !podeGerenciarUsuarios) paginaUsuarios.classList.remove("active");
+    const paginaEventos = document.getElementById("eventos");
+    if (paginaEventos && !podeGerenciarUsuarios) paginaEventos.classList.remove("active");
+  }
 
   const selectEvento = document.getElementById("eventoAtual");
   const eventosPermitidos = s?.administrador?.eventos || [];
@@ -814,6 +824,7 @@ function showApp(s) {
     selectEvento.value = EVENTO_ATUAL;
   }
   aplicarEventoSelecionado_();
+  if (kitPickupOnly) go("kits");
 }
 
 document
@@ -1021,6 +1032,11 @@ function go(
   page,
   filter
 ) {
+
+  if (getSession()?.administrador?.kitPickupOnly === true && page !== "kits") {
+    notificar("error", "ACESSO RESTRITO", "Este usuário possui acesso exclusivo à retirada de kits.");
+    return;
+  }
 
   if (["usuarios", "eventos"].includes(page) && getSession()?.administrador?.isSuperadmin !== true) {
     notificar("error", "ACESSO RESTRITO", "Somente o administrador principal pode acessar esta área.");
@@ -9364,7 +9380,7 @@ function renderUsuarios() {
       <tr>
         <td><strong>${escUser(u.nome)}</strong></td>
         <td>${escUser(u.email)}</td>
-        <td>${u.isSuperadmin ? "Todos os eventos" : escUser((u.eventos || []).map(id => eventosAdminDisponiveis.find(e => e.id === id)?.name || id).join(", "))}</td>
+        <td>${u.isSuperadmin ? "Todos os eventos" : escUser((u.eventos || []).map(id => eventosAdminDisponiveis.find(e => e.id === id)?.name || id).join(", "))}${u.kitPickupOnly ? '<br><strong>ACESSO EXCLUSIVO: RETIRADA DE KITS</strong>' : ''}</td>
         <td><span class="user-status ${ativo ? "active" : "inactive"}">${ativo ? "ATIVO" : "INATIVO"}</span></td>
         <td>${escUser(u.criadoEm || "")}</td>
         <td class="user-row-actions">
@@ -9415,6 +9431,8 @@ function abrirModalSenha(id) {
     `).join("") : '<small>Nenhum evento ativo cadastrado.</small>';
   }
 
+  const role = document.getElementById("passwordUserKitPickupOnly");
+  if (role) role.checked = u.kitPickupOnly === true;
   passwordModal.hidden = false;
   document.body.classList.add("modal-open");
   setTimeout(() => document.getElementById("newUserPassword")?.focus(), 50);
@@ -9483,7 +9501,8 @@ userForm?.addEventListener("submit", async e => {
       nome: document.getElementById("userNome").value.trim(),
       email: document.getElementById("userEmailInput").value.trim(),
       senha,
-      eventos: [...document.querySelectorAll('input[name="userEventAccess"]:checked')].map(el => el.value)
+      eventos: [...document.querySelectorAll('input[name="userEventAccess"]:checked')].map(el => el.value),
+      kitPickupOnly: document.getElementById("userKitPickupOnly")?.checked === true
     });
 
     fecharModalUsuario();
@@ -9547,7 +9566,8 @@ passwordForm?.addEventListener("submit", async e => {
       token: s.token,
       id: usuarioSenhaAtual.id,
       senha,
-      eventos: eventosSelecionados
+      eventos: eventosSelecionados,
+      kitPickupOnly: document.getElementById("passwordUserKitPickupOnly")?.checked === true
     });
 
     fecharModalSenha();
