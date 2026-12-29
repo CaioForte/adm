@@ -36,6 +36,7 @@
     <button class="nav" data-page="patrocinios">★ <span>Patrocínios</span></button>
     <button class="nav" data-page="checklists">☑ <span>Checklists</span></button>
     <button class="nav" data-page="kits">📦 <span>Retirada de kits</span></button>
+    <button class="nav" data-page="revisaoDocumentos">▤ <span>Revisão de documentos</span></button>
     <button class="nav" data-page="anexos">▤ <span>Integridade dos anexos</span></button>
     <button class="nav" data-page="percursos">⌁ <span>Percursos</span></button>
     <button class="nav" data-page="configuracoes">⚙ <span>Configurações</span></button>
@@ -1940,6 +1941,23 @@
   </article>
 </section>
 
+<section class="page" id="revisaoDocumentos">
+  <div class="section-head">
+    <div><span>INSCRIÇÕES</span><h2>Revisão de documentos</h2>
+      <p>Analise os documentos enviados pelos atletas. Recusas exigem motivo e geram prazo automático para correção.</p>
+    </div>
+    <button class="primary small" type="button" id="refreshDocumentReviews">ATUALIZAR FILA</button>
+  </div>
+  <article class="panel" style="padding:16px;margin-bottom:14px">
+    <p style="margin:0;color:var(--muted)">O prazo é calculado a partir do encerramento das inscrições: até 5 dias antes; se a recusa ocorrer nos últimos 5 dias, até o encerramento. O prazo fica registrado na decisão.</p>
+  </article>
+  <div id="documentReviewsStatus" role="status" aria-live="polite" style="margin:10px 0">Selecione um evento para carregar os documentos.</div>
+  <article class="panel table"><div class="table-wrap">
+    <table><thead><tr><th>ATLETA / INSCRIÇÃO</th><th>DOCUMENTO</th><th>ARQUIVO</th><th>STATUS</th><th>MOTIVO / PRAZO</th><th>AÇÕES</th></tr></thead>
+    <tbody id="documentReviewsRows"><tr><td colspan="6" class="table-empty">Selecione um evento.</td></tr></tbody></table>
+  </div></article>
+</section>
+
 <section class="page" id="anexos">
   <div class="section-head">
     <div><span>SISTEMA</span><h2>Integridade dos anexos</h2>
@@ -2871,7 +2889,7 @@
 </div>
 </div></section>
 </main>
-<script src="js/main-v62.js?v=20261229-superadmin-restrictions-1"></script>
+<script src="js/main-v62.js?v=20261229-document-review-1"></script>
 <script src="js/kit-pickup.js?v=20261229-kit-pickup-1"></script>
 </body>
 </html>
