@@ -930,8 +930,12 @@ form.onsubmit =
 
       showApp(d);
 
-      await carregarDashboard();
-      await carregarConfiguracoes_();
+      // Usuários exclusivos da retirada de kits não acessam dashboard
+      // nem configurações administrativas/financeiras.
+      if (d?.administrador?.kitPickupOnly !== true) {
+        await carregarDashboard();
+        await carregarConfiguracoes_();
+      }
 
     } catch (err) {
 
