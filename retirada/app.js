@@ -357,28 +357,53 @@ async function syncQueue() {
     render();
   }
 }
-async function blobToBase64(blob) {
-  if (!blob) throw new Error("A foto não foi encontrada no armazenamento offline.");
-  // Safari/iOS pode falhar ao converter diretamente um Blob recuperado do IndexedDB
-  // com FileReader. Primeiro tentamos ler os bytes e montar o Base64 em blocos.
-  if (typeof blob.arrayBuffer === "function") {
-    try {
-      const buffer = await blob.arrayBuffer();
-      if (!buffer.byteLength) throw new Error("O arquivo de foto está vazio.");
-      const bytes = new Uint8Array(buffer);
-      let binary = "";
-      const chunkSize = 0x8000;
-      for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
-      }
-      return btoa(binary);
-    } catch (arrayBufferError) {
-      // Mantém uma segunda forma de leitura para versões antigas do navegador.
+function bytesToBase64(bytes) {
+  if (!bytes?.length) throw new Error("O arquivo de foto está vazio.");
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+  }
+  return btoa(binary);
+}
+async function photoToStoredBytes(blob) {
+  if (!blob) throw new Error("A foto não foi encontrada antes de salvar.");
+  try {
+    const buffer = await blob.arrayBuffer();
+    if (!buffer.byteLength) throw new Error("A foto capturada está vazia.");
+    return buffer;
+  } catch (arrayBufferError) {
+    if (typeof FileReader !== "function") throw arrayBufferError;
+    const dataUrl = await new Promise((resolve,reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(reader.error || new Error("Não foi possível ler a foto capturada."));
+      try { reader.readAsDataURL(blob); } catch (error) { reject(error); }
+    });
+    const encoded = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+    if (!encoded) throw new Error("A foto capturada não contém dados.");
+    const binary = atob(encoded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  }
+}
+async function blobToBase64(photo) {
+  if (!photo) throw new Error("A foto não foi encontrada no armazenamento offline.");
+  // Novas retiradas guardam ArrayBuffer no IndexedDB. Isso evita o problema
+  // do Safari/iOS com Blobs persistidos que deixam de abrir após reiniciar o PWA.
+  if (photo instanceof ArrayBuffer) return bytesToBase64(new Uint8Array(photo));
+  if (ArrayBuffer.isView(photo)) return bytesToBase64(new Uint8Array(photo.buffer,photo.byteOffset,photo.byteLength));
+  // Compatibilidade com retiradas antigas que ainda têm Blob armazenado.
+  if (typeof photo.arrayBuffer === "function") {
+    try { return bytesToBase64(new Uint8Array(await photo.arrayBuffer())); }
+    catch (arrayBufferError) {
       if (typeof FileReader !== "function") {
-        throw new Error("O iPhone não conseguiu abrir a foto salva: " + (arrayBufferError.message || "falha ao ler os dados."));
+        throw new Error("O iPhone não conseguiu abrir a foto antiga: " + (arrayBufferError.message || "falha ao ler os dados."));
       }
     }
   }
+  if (typeof FileReader !== "function") throw new Error("Este iPhone não oferece leitura compatível para a foto antiga.");
   return new Promise((resolve,reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -387,10 +412,10 @@ async function blobToBase64(blob) {
       if (!base64) reject(new Error("A foto salva não contém dados."));
       else resolve(base64);
     };
-    reader.onerror = () => reject(new Error("O iPhone não conseguiu ler a foto salva" +
-      (reader.error?.message ? ": " + reader.error.message : ".") ));
-    try { reader.readAsDataURL(blob); }
-    catch (error) { reject(new Error("Falha ao abrir a foto salva: " + (error.message || error.name))); }
+    reader.onerror = () => reject(new Error("O iPhone não conseguiu ler a foto antiga" +
+      (reader.error?.message ? ": " + reader.error.message : ".")));
+    try { reader.readAsDataURL(photo); }
+    catch (error) { reject(new Error("Falha ao abrir a foto antiga: " + (error.message || error.name))); }
   });
 }
 async function compressPhoto(file) {
@@ -578,9 +603,17 @@ $("pickupForm").addEventListener("submit",async event => {
   if (!photoBlob) { $("pickupError").textContent = "A foto é obrigatória, mesmo quando o aplicativo está offline."; $("pickupError").hidden = false; return; }
   const queue = cachedData.queue || [];
   if (queue.some(item => item.registrationId === selectedAthlete.id)) return;
+  let storedPhoto;
+  try {
+    storedPhoto = await photoToStoredBytes(photoBlob);
+  } catch (error) {
+    $("pickupError").textContent = "Não foi possível preparar a foto para armazenamento offline: " + (error.message || error.name);
+    $("pickupError").hidden = false;
+    return;
+  }
   queue.push({
     id:crypto.randomUUID(),registrationId:selectedAthlete.id,pickedUpByName,
-    photo:photoBlob,createdAt:new Date().toISOString()
+    photo:storedPhoto,createdAt:new Date().toISOString()
   });
   cachedData.queue = queue;
   try {
