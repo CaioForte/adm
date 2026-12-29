@@ -1,0 +1,21 @@
+{
+  "id": "/retirada/",
+  "name": "Itaitinga MTB Race — Retirada de Kits",
+  "short_name": "Retirada de Kits",
+  "description": "Controle offline de entrega dos kits do Itaitinga MTB Race.",
+  "lang": "pt-BR",
+  "start_url": "/retirada/",
+  "scope": "/retirada/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f6f3",
+  "theme_color": "#14251f",
+  "icons": [
+    {
+      "src": "../assets/favicon.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
