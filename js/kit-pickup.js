@@ -166,6 +166,7 @@ async function carregarFotoRetiradaKit_(item) {
 }
 
 function fecharModalRetiradaKit_() {
+  kitPickupStopCamera_();
   const modal = document.getElementById("kitPickupModal");
   if (modal) modal.hidden = true;
   document.body.classList.remove("modal-open");
@@ -245,6 +246,7 @@ async function prepararFotoRetiradaKit_(file) {
 document.getElementById("kitPickupPhoto")?.addEventListener("change", async event => {
   const error = document.getElementById("kitPickupError");
   error.hidden = true;
+  kitPickupStopCamera_();
   try { await prepararFotoRetiradaKit_(event.target.files?.[0]); }
   catch (e) { error.textContent = e.message; error.hidden = false; limparKitPickupPreview_(); }
 });
