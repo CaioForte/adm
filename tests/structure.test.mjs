@@ -47,3 +47,24 @@ test("HTML do ADM carrega o painel JavaScript esperado", () => {
 
 
 
+
+
+test("módulo de retirada de kits exige foto e mantém controles individuais", () => {
+  const html = read("index.html");
+  const script = read("js/kit-pickup.js");
+  const gas = read("backend/Codigo.gs");
+  const api = read("js/main-v62.js");
+  assert.match(html, /data-page="kits"/);
+  assert.match(html, /id="kitPickupsRows"/);
+  assert.match(html, /id="kitPickupPhoto"[^>]*capture="environment"/);
+  assert.match(html, /js\/kit-pickup\.js/);
+  assert.match(api, /carregarRetiradaKits/);
+  assert.match(script, /action:"listar"/);
+  assert.match(script, /action:"registrar"/);
+  assert.match(script, /A foto de quem está recebendo o kit é obrigatória/);
+  assert.match(script, /registration_id:item\.id/);
+  assert.match(gas, /uploadKitPickupPhotoWorker/);
+  assert.match(gas, /getKitPickupPhotoWorker/);
+  assert.match(gas, /RETIRADA_KITS:"Retirada de kits"/);
+  execFileSync(process.execPath, ["--check", "js/kit-pickup.js"], { cwd: root });
+});
