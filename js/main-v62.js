@@ -10879,3 +10879,27 @@ document.getElementById("backupD1NowBtn")?.addEventListener("click", async funct
     button.disabled=false;button.textContent="GERAR BACKUP AGORA";
   }
 });
+
+async function carregarHistoricoBackupD1_(){
+  const status=document.getElementById("backupD1Status"),session=getSession();
+  if(!status||!session?.token)return;
+  try{
+    const response=await fetch(\`\${WORKER_API_URL}/admin/database-backup/status\`,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:session.token})
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.sucesso)return;
+    const latest=(result.dados?.backups||[])[0];
+    if(!latest){status.textContent="Nenhum backup registrado ainda. Use GERAR BACKUP AGORA para realizar o primeiro teste.";return;}
+    if(latest.status==="SUCESSO"){
+      const size=(Number(latest.size_bytes||0)/1024/1024).toLocaleString("pt-BR",{maximumFractionDigits:2});
+      status.textContent=\`Último backup (\${latest.origin==="automatico"?"automático":"manual"}): \${latest.file_name} • \${size} MB • concluído.\`;
+    }else if(latest.status==="FALHA"){
+      status.textContent="Último backup falhou: "+(latest.error_message||"consulte os logs do Worker.");
+    }else{
+      status.textContent="Backup em andamento desde "+new Date(latest.started_at).toLocaleString("pt-BR")+".";
+    }
+  }catch(error){console.warn("Não foi possível consultar o histórico de backups:",error);}
+}
+document.querySelector('[data-page="configuracoes"]')?.addEventListener("click",carregarHistoricoBackupD1_);
+
