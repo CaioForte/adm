@@ -6,7 +6,7 @@
 <title>Itaitinga MTB Race — Admin</title>
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
-<link rel="stylesheet" href="css/styles.css?v=20261229-password-modal-alignment-1">
+<link rel="stylesheet" href="css/styles.css?v=20261230-security-blocks-1">
 </head>
 <body>
 <main id="login" class="login">
@@ -38,6 +38,7 @@
     <button class="nav" data-page="kits">📦 <span>Retirada de kits</span></button>
     <button class="nav" data-page="revisaoDocumentos">▤ <span>Revisão de documentos</span></button>
     <button class="nav" data-page="anexos">▤ <span>Integridade dos anexos</span></button>
+    <button class="nav" data-page="bloqueiosSeguranca" style="display:none">⛨ <span>Bloqueios de IP</span></button>
     <button class="nav" data-page="percursos">⌁ <span>Percursos</span></button>
     <button class="nav" data-page="configuracoes">⚙ <span>Configurações</span></button>
     <button class="nav" data-page="eventos">▣ <span>Eventos</span></button>
@@ -1958,6 +1959,33 @@
   </div></article>
 </section>
 
+<section class="page" id="bloqueiosSeguranca">
+  <div class="section-head">
+    <div><span>SEGURANÇA</span><h2>Bloqueios de IP</h2><p>Histórico de bloqueios aplicados na consulta pública de inscrição por CPF.</p></div>
+    <button class="primary small" type="button" id="refreshSecurityBlocks">ATUALIZAR RELATÓRIO</button>
+  </div>
+  <article class="panel" style="padding:16px;margin-bottom:14px">
+    <div class="security-blocks-filters">
+      <label class="registration-field"><small>DATA INICIAL</small><input id="securityBlocksStart" type="date"></label>
+      <label class="registration-field"><small>DATA FINAL</small><input id="securityBlocksEnd" type="date"></label>
+      <p>Os registros são mantidos por até 180 dias. O IP completo aparece somente nesta área, restrita ao superadmin.</p>
+    </div>
+  </article>
+  <div class="security-summary-grid">
+    <article class="panel security-summary-card"><small>TOTAL DE BLOQUEIOS</small><strong id="securityBlocksTotal">—</strong></article>
+    <article class="panel security-summary-card"><small>IPS BLOQUEADOS</small><strong id="securityBlocksUniqueIps">—</strong></article>
+  </div>
+  <div id="securityBlocksStatus" role="status" aria-live="polite" style="margin:12px 0">Selecione um período e atualize o relatório.</div>
+  <article class="panel table security-report-panel">
+    <div class="security-report-heading"><div><span>RESUMO POR ORIGEM</span><h3>IPs com mais bloqueios</h3></div></div>
+    <div class="table-wrap"><table><thead><tr><th>ENDEREÇO IP</th><th>QUANTIDADE</th><th>ÚLTIMO BLOQUEIO</th></tr></thead><tbody id="securityBlocksByIpRows"><tr><td colspan="3" class="table-empty">Clique em atualizar para consultar.</td></tr></tbody></table></div>
+  </article>
+  <article class="panel table security-report-panel">
+    <div class="security-report-heading"><div><span>HISTÓRICO</span><h3>Ocorrências de bloqueio</h3></div></div>
+    <div class="table-wrap"><table><thead><tr><th>ENDEREÇO IP</th><th>DATA / HORA</th><th>TENTATIVAS</th><th>DURAÇÃO</th><th>ROTA</th></tr></thead><tbody id="securityBlocksRows"><tr><td colspan="5" class="table-empty">Clique em atualizar para consultar.</td></tr></tbody></table></div>
+  </article>
+</section>
+
 <section class="page" id="anexos">
   <div class="section-head">
     <div><span>SISTEMA</span><h2>Integridade dos anexos</h2>
@@ -2926,7 +2954,7 @@
   </div>
 </div>
 
-<script src="js/main-v62.js?v=20261230-d1-backup-confirm-modal-1"></script>
+<script src="js/main-v62.js?v=20261230-security-blocks-1"></script>
 <script src="js/kit-pickup.js?v=20261229-kit-pickup-1"></script>
 </body>
 </html>
