@@ -2900,7 +2900,33 @@
 </div>
 </div></section>
 </main>
-<script src="js/main-v62.js?v=20261229-d1-backup-5"></script>
+<!-- Confirmação de backup completo do D1 -->
+<div id="backupD1ConfirmModal" class="modal-backdrop" hidden>
+  <div class="detail-modal management-modal delete-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="backupD1ConfirmTitle">
+    <div class="modal-head">
+      <div>
+        <span>BACKUP DO BANCO DE DADOS</span>
+        <h2 id="backupD1ConfirmTitle">Gerar backup agora?</h2>
+      </div>
+      <button type="button" class="modal-close" id="closeBackupD1Modal" aria-label="Fechar">×</button>
+    </div>
+    <div class="registration-body">
+      <div class="delete-confirm-content">
+        <div class="delete-confirm-icon">!</div>
+        <div>
+          <h3>Confirmar exportação completa do D1?</h3>
+          <p>Será gerado um arquivo SQL com a estrutura e os dados do banco, que será enviado ao Google Drive. Durante a exportação, o banco poderá ficar temporariamente indisponível.</p>
+        </div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="modal-secondary" id="cancelBackupD1">CANCELAR</button>
+      <button type="button" class="modal-primary" id="confirmBackupD1">SIM, GERAR BACKUP</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/main-v62.js?v=20261230-d1-backup-confirm-modal-1"></script>
 <script src="js/kit-pickup.js?v=20261229-kit-pickup-1"></script>
 </body>
 </html>
