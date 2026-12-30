@@ -4056,30 +4056,6 @@ h1{
 
 
 /* Ação explícita para abrir o anexo na fila de revisão documental */
-.document-review-file-cell button[data-review-file]{
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  min-height:34px;
-  padding:8px 12px;
-  border:1px solid #218838;
-  border-radius:8px;
-  background:#218838;
-  color:#fff !important;
-  font-size:11px;
-  font-weight:800;
-  letter-spacing:.02em;
-  cursor:pointer;
-}
-.document-review-file-cell button[data-review-file]:hover:not(:disabled){
-  background:#176b2c;
-  border-color:#176b2c;
-  color:#fff !important;
-}
-.document-review-file-cell button[data-review-file]:disabled{
-  opacity:.55;
-  cursor:not-allowed;
-}
 
 .document-review-file-cell{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:110px}
 .document-review-filename{display:block;max-width:190px;color:var(--muted);overflow-wrap:anywhere;font-size:.78rem}
