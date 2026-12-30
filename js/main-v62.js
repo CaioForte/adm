@@ -402,7 +402,16 @@ async function apiPost(
     return result.dados || {};
   }
 
-	if (action === "reconciliarAnexos") {
+	if (action === "listarBloqueiosSeguranca") {
+    const r = await fetch(`${WORKER_API_URL}/admin/security-blocks`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+    });
+    const result = await r.json().catch(() => ({}));
+    if (!r.ok || !result.sucesso) throw Error(result.mensagem || "Não foi possível carregar o relatório de bloqueios.");
+    return result.dados || {};
+  }
+
+  if (action === "reconciliarAnexos") {
     const r = await fetch(`${WORKER_API_URL}/admin/attachments/reconcile`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -860,7 +869,7 @@ function showApp(s) {
   if (navUsuarios && !kitPickupOnly) navUsuarios.style.display = podeGerenciarUsuarios ? "" : "none";
   const navEventos = document.querySelector('.nav[data-page="eventos"]');
   if (navEventos && !kitPickupOnly) navEventos.style.display = podeGerenciarUsuarios ? "" : "none";
-  ["checklists", "anexos"].forEach(page => {
+  ["checklists", "anexos", "bloqueiosSeguranca"].forEach(page => {
     const nav = document.querySelector(`.nav[data-page="${page}"]`);
     if (nav && !kitPickupOnly) nav.style.display = podeGerenciarUsuarios ? "" : "none";
   });
@@ -874,7 +883,7 @@ function showApp(s) {
     const paginaEventos = document.getElementById("eventos");
     if (paginaEventos && !podeGerenciarUsuarios) paginaEventos.classList.remove("active");
     if (!podeGerenciarUsuarios) {
-      ["checklists", "anexos"].forEach(id => document.getElementById(id)?.classList.remove("active"));
+      ["checklists", "anexos", "bloqueiosSeguranca"].forEach(id => document.getElementById(id)?.classList.remove("active"));
     }
   }
 
@@ -1079,6 +1088,9 @@ const titles = {
   revisaoDocumentos:
     ["INSCRIÇÕES", "Revisão de documentos"],
 
+  bloqueiosSeguranca:
+    ["SEGURANÇA", "Bloqueios de IP"],
+
   anexos:
     ["SISTEMA", "Integridade dos anexos"],
 
@@ -1114,7 +1126,7 @@ function go(
     return;
   }
 
-  if (["usuarios", "eventos", "checklists", "anexos"].includes(page) && getSession()?.administrador?.isSuperadmin !== true) {
+  if (["usuarios", "eventos", "checklists", "anexos", "bloqueiosSeguranca"].includes(page) && getSession()?.administrador?.isSuperadmin !== true) {
     notificar("error", "ACESSO RESTRITO", "Somente o administrador principal pode acessar esta área.");
     return;
   }
@@ -1188,6 +1200,10 @@ if (page === "kits" && typeof carregarRetiradaKits === "function") {
 
 if (page === "revisaoDocumentos") {
   carregarFilaRevisaoDocumentos_();
+}
+
+if (page === "bloqueiosSeguranca") {
+  carregarRelatorioBloqueiosSeguranca_();
 }
 
 if (page === "anexos") {
@@ -10832,6 +10848,45 @@ async function executarDecisaoRevisaoDocumento_(reviewId,action,motivo){
   }catch(error){notificar("error","FALHA NA REVISÃO",error.message||"Tente novamente.");}
 }
 document.getElementById("refreshDocumentReviews")?.addEventListener("click",carregarFilaRevisaoDocumentos_);
+
+function dataHojeFortalezaBloqueios_() {
+  const partes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Fortaleza", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  return `${partes.find(p => p.type === "year").value}-${partes.find(p => p.type === "month").value}-${partes.find(p => p.type === "day").value}`;
+}
+function formatarDataBloqueio_(valor) {
+  const data = new Date(Number(valor));
+  return Number.isNaN(data.getTime()) ? "—" : data.toLocaleString("pt-BR", { timeZone: "America/Fortaleza", dateStyle: "short", timeStyle: "medium" });
+}
+async function carregarRelatorioBloqueiosSeguranca_() {
+  const status=document.getElementById("securityBlocksStatus"), porIpBody=document.getElementById("securityBlocksByIpRows"), ocorrenciasBody=document.getElementById("securityBlocksRows");
+  const totalEl=document.getElementById("securityBlocksTotal"), ipsEl=document.getElementById("securityBlocksUniqueIps");
+  const inicioEl=document.getElementById("securityBlocksStart"), fimEl=document.getElementById("securityBlocksEnd"), session=getSession();
+  if (!session?.token || session?.administrador?.isSuperadmin !== true) { if(status)status.textContent="Acesso permitido somente ao administrador principal."; return; }
+  if (inicioEl && !inicioEl.value) {
+    const d=new Date(`${dataHojeFortalezaBloqueios_()}T12:00:00-03:00`); d.setDate(d.getDate()-29);
+    inicioEl.value=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Fortaleza"}).format(d);
+  }
+  if (fimEl && !fimEl.value) fimEl.value=dataHojeFortalezaBloqueios_();
+  if(status)status.textContent="Carregando histórico de bloqueios...";
+  if(porIpBody)porIpBody.innerHTML='<tr><td colspan="3" class="table-empty">Carregando...</td></tr>';
+  if(ocorrenciasBody)ocorrenciasBody.innerHTML='<tr><td colspan="5" class="table-empty">Carregando...</td></tr>';
+  try {
+    const dados=await apiPost("listarBloqueiosSeguranca",{token:session.token,inicio:inicioEl?.value||"",fim:fimEl?.value||""});
+    if(totalEl)totalEl.textContent=Number(dados.totalBloqueios||0).toLocaleString("pt-BR");
+    if(ipsEl)ipsEl.textContent=Number(dados.ipsBloqueados||0).toLocaleString("pt-BR");
+    const porIp=dados.porIp||[];
+    if(porIpBody)porIpBody.innerHTML=porIp.length?porIp.map(item=>`<tr><td><strong>${escUser(item.ip||"")}</strong></td><td><span class="pill pending">${Number(item.total_bloqueios||0)} bloqueio(s)</span></td><td>${formatarDataBloqueio_(item.ultimo_bloqueio)}</td></tr>`).join(""):'<tr><td colspan="3" class="table-empty">Nenhum IP bloqueado no período.</td></tr>';
+    const ocorrencias=dados.ocorrencias||[];
+    if(ocorrenciasBody)ocorrenciasBody.innerHTML=ocorrencias.length?ocorrencias.map(item=>`<tr><td><strong>${escUser(item.ip||"")}</strong></td><td>${formatarDataBloqueio_(item.bloqueado_em)}</td><td>${Number(item.tentativas||0)} tentativas</td><td>5 minutos</td><td>${escUser(item.rota||"/public/registration-lookup")}</td></tr>`).join(""):'<tr><td colspan="5" class="table-empty">Nenhum bloqueio registrado no período.</td></tr>';
+    if(status)status.textContent=`Período: ${dados.inicio} a ${dados.fim}. Cada linha representa um bloqueio aplicado; tentativas feitas durante o bloqueio não são contabilizadas novamente.`;
+  } catch(error) {
+    if(status)status.textContent=error.message||"Não foi possível carregar o relatório.";
+    if(porIpBody)porIpBody.innerHTML='<tr><td colspan="3" class="table-empty">Falha ao carregar o relatório.</td></tr>';
+    if(ocorrenciasBody)ocorrenciasBody.innerHTML='<tr><td colspan="5" class="table-empty">Falha ao carregar o relatório.</td></tr>';
+    if(/sessão inválida|expirada|acesso permitido/i.test(error.message||""))notificar("error","ACESSO RESTRITO",error.message);
+  }
+}
+document.getElementById("refreshSecurityBlocks")?.addEventListener("click",carregarRelatorioBloqueiosSeguranca_);
 
 const backupD1Modal=document.getElementById("backupD1ConfirmModal");
 document.getElementById("backupD1NowBtn")?.addEventListener("click",function(){
