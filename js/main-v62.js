@@ -10841,7 +10841,7 @@ document.getElementById("backupD1NowBtn")?.addEventListener("click", async funct
   button.disabled=true;button.textContent="INICIANDO...";
   if(status)status.textContent="Iniciando exportação completa do D1...";
   try{
-    const startResponse=await fetch(\`\${WORKER_API_URL}/admin/database-backup\`,{
+    const startResponse=await fetch(`${WORKER_API_URL}/admin/database-backup`,{
       method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({token:session.token})
     });
@@ -10853,7 +10853,7 @@ document.getElementById("backupD1NowBtn")?.addEventListener("click", async funct
     button.textContent="BACKUP EM ANDAMENTO...";
     for(let attempt=0;attempt<180;attempt++){
       await new Promise(resolve=>setTimeout(resolve,3000));
-      const poll=await fetch(\`\${WORKER_API_URL}/admin/database-backup/status\`,{
+      const poll=await fetch(`${WORKER_API_URL}/admin/database-backup/status`,{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({token:session.token})
       });
@@ -10863,8 +10863,8 @@ document.getElementById("backupD1NowBtn")?.addEventListener("click", async funct
       if(!job)continue;
       if(job.status==="SUCESSO"){
         const size=(Number(job.size_bytes||0)/1024/1024).toLocaleString("pt-BR",{maximumFractionDigits:2});
-        if(status)status.textContent=\`Último backup: \${job.file_name} • \${size} MB • salvo no Google Drive.\`;
-        notificar("success","BACKUP CONCLUÍDO",\`\${job.file_name} salvo no Google Drive (\${size} MB).\`);
+        if(status)status.textContent=`Último backup: ${job.file_name} • ${size} MB • salvo no Google Drive.`;
+        notificar("success","BACKUP CONCLUÍDO",`${job.file_name} salvo no Google Drive (${size} MB).`);
         return;
       }
       if(job.status==="FALHA")throw new Error(job.error_message||"O backup falhou. Consulte os logs do Worker.");
