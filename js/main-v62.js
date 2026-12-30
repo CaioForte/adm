@@ -10832,3 +10832,30 @@ async function executarDecisaoRevisaoDocumento_(reviewId,action,motivo){
   }catch(error){notificar("error","FALHA NA REVISÃO",error.message||"Tente novamente.");}
 }
 document.getElementById("refreshDocumentReviews")?.addEventListener("click",carregarFilaRevisaoDocumentos_);
+
+document.getElementById("backupD1NowBtn")?.addEventListener("click", async function () {
+  const button=this, status=document.getElementById("backupD1Status"), session=getSession();
+  if(!session?.token){notificar("error","SESSÃO EXPIRADA","Entre novamente para gerar o backup.");return;}
+  if(button.disabled)return;
+  if(!window.confirm("Gerar agora uma exportação SQL completa do D1? Durante a exportação, o banco poderá ficar temporariamente indisponível."))return;
+  button.disabled=true;button.textContent="GERANDO BACKUP...";
+  if(status)status.textContent="Solicitando exportação completa ao Cloudflare D1...";
+  try{
+    const response=await fetch(`${WORKER_API_URL}/admin/database-backup`,{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:session.token})
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.sucesso)throw new Error(result.mensagem||"Não foi possível concluir o backup.");
+    const dados=result.dados||{};
+    const tamanho=(Number(dados.sizeBytes||0)/1024/1024).toLocaleString("pt-BR",{maximumFractionDigits:2});
+    if(status)status.textContent=`Último backup manual: ${dados.fileName||"SQL"} • ${tamanho} MB • salvo no Google Drive.`;
+    notificar("success","BACKUP CONCLUÍDO",`${dados.fileName||"Arquivo SQL"} salvo no Google Drive (${tamanho} MB).`);
+  }catch(error){
+    if(status)status.textContent="Falha no último backup: "+(error.message||"erro desconhecido");
+    notificar("error","FALHA NO BACKUP",error.message||"Não foi possível concluir o backup.");
+  }finally{
+    button.disabled=false;button.textContent="GERAR BACKUP AGORA";
+  }
+});
+
