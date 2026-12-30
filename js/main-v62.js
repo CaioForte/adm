@@ -10833,11 +10833,24 @@ async function executarDecisaoRevisaoDocumento_(reviewId,action,motivo){
 }
 document.getElementById("refreshDocumentReviews")?.addEventListener("click",carregarFilaRevisaoDocumentos_);
 
-document.getElementById("backupD1NowBtn")?.addEventListener("click", async function () {
-  const button=this, status=document.getElementById("backupD1Status"), session=getSession();
+const backupD1Modal=document.getElementById("backupD1ConfirmModal");
+document.getElementById("backupD1NowBtn")?.addEventListener("click",function(){
+  const session=getSession();
   if(!session?.token){notificar("error","SESSÃO EXPIRADA","Entre novamente para gerar o backup.");return;}
-  if(button.disabled)return;
-  if(!window.confirm("Iniciar uma exportação SQL completa do D1? Durante a exportação, o banco poderá ficar temporariamente indisponível."))return;
+  if(this.disabled)return;
+  if(backupD1Modal){backupD1Modal.hidden=false;document.body.classList.add("modal-open");}
+});
+function fecharBackupD1Confirmacao_(){
+  if(backupD1Modal){backupD1Modal.hidden=true;document.body.classList.remove("modal-open");}
+}
+document.getElementById("cancelBackupD1")?.addEventListener("click",fecharBackupD1Confirmacao_);
+document.getElementById("closeBackupD1Modal")?.addEventListener("click",fecharBackupD1Confirmacao_);
+backupD1Modal?.addEventListener("click",function(event){if(event.target===backupD1Modal)fecharBackupD1Confirmacao_();});
+document.getElementById("confirmBackupD1")?.addEventListener("click",async function(){
+  fecharBackupD1Confirmacao_();
+  const button=document.getElementById("backupD1NowBtn"),status=document.getElementById("backupD1Status"),session=getSession();
+  if(!session?.token){notificar("error","SESSÃO EXPIRADA","Entre novamente para gerar o backup.");return;}
+  if(!button||button.disabled)return;
   button.disabled=true;button.textContent="INICIANDO...";
   if(status)status.textContent="Iniciando exportação completa do D1...";
   try{
