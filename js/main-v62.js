@@ -10884,7 +10884,7 @@ async function carregarHistoricoBackupD1_(){
   const status=document.getElementById("backupD1Status"),session=getSession();
   if(!status||!session?.token)return;
   try{
-    const response=await fetch(\`\${WORKER_API_URL}/admin/database-backup/status\`,{
+    const response=await fetch(`${WORKER_API_URL}/admin/database-backup/status`,{
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:session.token})
     });
     const result=await response.json().catch(()=>({}));
@@ -10893,7 +10893,7 @@ async function carregarHistoricoBackupD1_(){
     if(!latest){status.textContent="Nenhum backup registrado ainda. Use GERAR BACKUP AGORA para realizar o primeiro teste.";return;}
     if(latest.status==="SUCESSO"){
       const size=(Number(latest.size_bytes||0)/1024/1024).toLocaleString("pt-BR",{maximumFractionDigits:2});
-      status.textContent=\`Último backup (\${latest.origin==="automatico"?"automático":"manual"}): \${latest.file_name} • \${size} MB • concluído.\`;
+      status.textContent=`Último backup (${latest.origin==="automatico"?"automático":"manual"}): ${latest.file_name} • ${size} MB • concluído.`;
     }else if(latest.status==="FALHA"){
       status.textContent="Último backup falhou: "+(latest.error_message||"consulte os logs do Worker.");
     }else{
