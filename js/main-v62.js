@@ -10837,25 +10837,45 @@ document.getElementById("backupD1NowBtn")?.addEventListener("click", async funct
   const button=this, status=document.getElementById("backupD1Status"), session=getSession();
   if(!session?.token){notificar("error","SESSÃO EXPIRADA","Entre novamente para gerar o backup.");return;}
   if(button.disabled)return;
-  if(!window.confirm("Gerar agora uma exportação SQL completa do D1? Durante a exportação, o banco poderá ficar temporariamente indisponível."))return;
-  button.disabled=true;button.textContent="GERANDO BACKUP...";
-  if(status)status.textContent="Solicitando exportação completa ao Cloudflare D1...";
+  if(!window.confirm("Iniciar uma exportação SQL completa do D1? Durante a exportação, o banco poderá ficar temporariamente indisponível."))return;
+  button.disabled=true;button.textContent="INICIANDO...";
+  if(status)status.textContent="Iniciando exportação completa do D1...";
   try{
-    const response=await fetch(`${WORKER_API_URL}/admin/database-backup`,{
+    const startResponse=await fetch(\`\${WORKER_API_URL}/admin/database-backup\`,{
       method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({token:session.token})
     });
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok||!result.sucesso)throw new Error(result.mensagem||"Não foi possível concluir o backup.");
-    const dados=result.dados||{};
-    const tamanho=(Number(dados.sizeBytes||0)/1024/1024).toLocaleString("pt-BR",{maximumFractionDigits:2});
-    if(status)status.textContent=`Último backup manual: ${dados.fileName||"SQL"} • ${tamanho} MB • salvo no Google Drive.`;
-    notificar("success","BACKUP CONCLUÍDO",`${dados.fileName||"Arquivo SQL"} salvo no Google Drive (${tamanho} MB).`);
+    const started=await startResponse.json().catch(()=>({}));
+    if(!startResponse.ok||!started.sucesso)throw new Error(started.mensagem||"Não foi possível iniciar o backup.");
+    const jobId=started.dados?.id;
+    if(!jobId)throw new Error("O servidor não retornou o identificador do backup.");
+    if(status)status.textContent="Backup em andamento. Acompanhe aqui; não feche esta tela até a confirmação.";
+    button.textContent="BACKUP EM ANDAMENTO...";
+    for(let attempt=0;attempt<180;attempt++){
+      await new Promise(resolve=>setTimeout(resolve,3000));
+      const poll=await fetch(\`\${WORKER_API_URL}/admin/database-backup/status\`,{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({token:session.token})
+      });
+      const polled=await poll.json().catch(()=>({}));
+      if(!poll.ok||!polled.sucesso)throw new Error(polled.mensagem||"Não foi possível consultar o andamento do backup.");
+      const job=(polled.dados?.backups||[]).find(item=>item.id===jobId);
+      if(!job)continue;
+      if(job.status==="SUCESSO"){
+        const size=(Number(job.size_bytes||0)/1024/1024).toLocaleString("pt-BR",{maximumFractionDigits:2});
+        if(status)status.textContent=\`Último backup: \${job.file_name} • \${size} MB • salvo no Google Drive.\`;
+        notificar("success","BACKUP CONCLUÍDO",\`\${job.file_name} salvo no Google Drive (\${size} MB).\`);
+        return;
+      }
+      if(job.status==="FALHA")throw new Error(job.error_message||"O backup falhou. Consulte os logs do Worker.");
+      if(status)status.textContent="Exportando banco D1 e enviando o SQL ao Google Drive...";
+    }
+    if(status)status.textContent="O backup ainda está em andamento. Consulte novamente em alguns minutos; não inicie outro backup.";
+    notificar("warning","BACKUP EM ANDAMENTO","A exportação ainda não terminou. O processo continua no servidor.");
   }catch(error){
-    if(status)status.textContent="Falha no último backup: "+(error.message||"erro desconhecido");
+    if(status)status.textContent="Falha no backup: "+(error.message||"erro desconhecido");
     notificar("error","FALHA NO BACKUP",error.message||"Não foi possível concluir o backup.");
   }finally{
     button.disabled=false;button.textContent="GERAR BACKUP AGORA";
   }
 });
-
